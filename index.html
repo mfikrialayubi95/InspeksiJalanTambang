@@ -52,6 +52,11 @@ th{color:var(--dim);font-weight:500}
 #msg.show{display:block}
 #count{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.82);font-size:96px;font-weight:800;color:var(--acc);z-index:9}
 #count.show{display:grid}
+#putbox{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:8;background:#10331f;border:1px solid #3fd47a;color:var(--ink);border-radius:14px;padding:14px;display:none;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#putbox.show{display:grid;gap:8px}#putbox a{color:#8ff0b4;word-break:break-all}
+#putbox .b{display:flex;gap:8px;flex-wrap:wrap}#putbox .b button{flex:1;min-width:80px}
+.s a{color:var(--acc)}
+#sput{background:#3fd47a;color:#111;border:0}
 .gps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .gps div{background:#111317;border-radius:10px;padding:8px 10px}
 .gps span{display:block;font-size:12px;color:var(--dim)}
@@ -117,6 +122,11 @@ th{color:var(--dim);font-weight:500}
     <label>Measurement point<input id="pt" placeholder="e.g. Engine mount LH" autocomplete="off"></label>
   </div>
   <label style="margin-top:10px">Notes<input id="nt" placeholder="Condition, RPM, operator…" autocomplete="off"></label>
+  <div class="row" style="margin-top:10px">
+    <label>Your name (for Put save)<input id="by" placeholder="e.g. Fikri" autocomplete="name"></label>
+    <label>Your email (optional)<input id="em" type="email" placeholder="to get the link by email" autocomplete="email"></label>
+  </div>
+  <p class="note">Put save sends the recording, including its GPS track, to the team's Google Drive folder, and gives you a link to it.</p>
 </section>
 
 <section>
@@ -152,7 +162,7 @@ th{color:var(--dim);font-weight:500}
   <p class="note">Vertical vibration (RMS) per segment. Dashed lines: Fair at 1.2× and Poor at 1.5× the normal level.</p>
   <h2 style="margin-top:12px">Roughest spots</h2>
   <div class="scroll"><table><thead><tr><th>Where</th><th>Rating</th><th>Vib (m/s²)</th><th>× normal</th><th>Bumps</th></tr></thead><tbody id="sworst"></tbody></table></div>
-  <div class="b" style="display:flex;gap:8px;margin-top:10px"><button id="sshare" style="flex:1">Share summary</button><button id="sclose" style="flex:1">Close</button></div>
+  <div class="b" style="display:flex;gap:8px;margin-top:10px"><button id="sput" style="flex:1">Put save</button><button id="sshare" style="flex:1">Share summary</button><button id="sclose" style="flex:1">Close</button></div>
   <p class="note">How it is rated: each segment is compared with this road's own normal level (the vibration of its smoothest quarter). Good under 1.2×, Fair 1.2–1.5×, Poor 1.5× or more or 3+ hard bumps (jolts over 6 m/s²) in one segment. The axis with the most vibration is taken as vertical, so lay or mount the phone flat. Compare runs made with the same vehicle and phone position.</p>
 </section>
 
@@ -163,10 +173,18 @@ th{color:var(--dim);font-weight:500}
 </section>
 </main>
 <div id="count"></div>
+<div id="putbox" role="status">
+  <strong id="puttitle">Saved to Google Drive</strong>
+  <a id="putlink" href="#" target="_blank" rel="noopener"></a>
+  <span id="putnote" class="note" style="margin:0"></span>
+  <div class="b"><button id="putopen">Open</button><button id="putshare">Share link</button><button id="putcopy">Copy</button><button id="putclose">Close</button></div>
+</div>
 
 <script>
 {
 const $ = id => document.getElementById(id);
+// Put save: paste the Google Apps Script web app URL (ends in /exec) between the quotes.
+const SEND_URL = 'https://script.google.com/macros/s/AKfycby9x7lZqoupgGsmvbsrRfYPXJ7EVYejdkZTvB5ferpB5-B_B20N-gZitkjgB-iCAYpA2Q/exec';
 const G = 9.80665;
 const WIN = 10000;            // live window ms
 let rec = null;               // active recording
@@ -199,7 +217,7 @@ const DB = {
 };
 
 // ---------- settings memory ----------
-const keep = ['delay', 'dur', 'unit', 'mode', 'eq', 'pt', 'nt', 'gpson'];
+const keep = ['delay', 'dur', 'unit', 'mode', 'eq', 'pt', 'nt', 'gpson', 'by', 'em'];
 try { const s = JSON.parse(localStorage.getItem('accelrec.set') || '{}'); keep.forEach(k => { if (s[k] != null) { if ($(k).type === 'checkbox') $(k).checked = !!s[k]; else $(k).value = s[k]; } }); } catch (e) {}
 const saveSet = () => { try { const s = {}; keep.forEach(k => s[k] = $(k).type === 'checkbox' ? $(k).checked : $(k).value); localStorage.setItem('accelrec.set', JSON.stringify(s)); } catch (e) {} };
 keep.forEach(k => $(k).addEventListener('change', saveSet));
@@ -348,7 +366,7 @@ async function finish() {
   const d = r.d, dur = d.t[d.t.length - 1] / 1000;
   const s = {
     id: r.start.getTime(), start: r.start.toString(), iso: localIso(r.start),
-    eq: $('eq').value.trim(), pt: $('pt').value.trim(), nt: $('nt').value.trim(),
+    eq: $('eq').value.trim(), pt: $('pt').value.trim(), nt: $('nt').value.trim(), by: $('by').value.trim(),
     mode: $('mode').value, demo: !!demo, hz: (d.t.length - 1) / dur, dur, d, g: r.g, gps: $('gpson').checked,
     ua: navigator.userAgent
   };
@@ -378,6 +396,7 @@ function csv(s) {
   L.push('# equipment,' + q(s.eq));
   L.push('# point,' + q(s.pt));
   L.push('# notes,' + q(s.nt));
+  L.push('# recorded_by,' + q(s.by));
   L.push('# signal,' + (s.mode === 'grav' ? 'including gravity' : 'without gravity (linear)'));
   L.push('# sample_rate_hz,' + s.hz.toFixed(2));
   L.push('# duration_s,' + s.dur.toFixed(3));
@@ -442,8 +461,8 @@ async function load() {
   $('list').innerHTML = sessions.length ? sessions.map(s => `
     <div class="s">
       <div class="t">${esc(s.eq || 'No unit ID')}${s.pt ? ' · ' + esc(s.pt) : ''}${s.demo ? ' (demo)' : ''}</div>
-      <div class="d">${esc(new Date(s.id).toLocaleString())} · ${s.dur.toFixed(1)} s · ${s.hz.toFixed(0)} Hz · ${s.d.t.length} samples · RMS |a| ${fmt(rmsMag(s.d) * conv())} ${uname()}<br>GPS: ${s.g && s.g.t.length ? s.g.t.length + ' fixes · ' + gpsKm(s.g).toFixed(2) + ' km' : (s.gps ? 'no fix received' : 'off')}${s.nt ? '<br>' + esc(s.nt) : ''}</div>
-      <div class="b"><button data-a="share" data-id="${s.id}">Share CSV</button><button data-a="sum" data-id="${s.id}">Summary</button><button data-a="dl" data-id="${s.id}">Download</button>${s.g && s.g.t.length ? `<button data-a="gpx" data-id="${s.id}">GPX</button>` : ''}<button data-a="del" data-id="${s.id}">Delete</button></div>
+      <div class="d">${esc(new Date(s.id).toLocaleString())} · ${s.dur.toFixed(1)} s · ${s.hz.toFixed(0)} Hz · ${s.d.t.length} samples · RMS |a| ${fmt(rmsMag(s.d) * conv())} ${uname()}${s.drive && /^https:\/\//.test(s.drive.url) ? `<br>Put saved: <a href="${esc(s.drive.url)}" target="_blank" rel="noopener">open in Drive</a>` : ''}<br>GPS: ${s.g && s.g.t.length ? s.g.t.length + ' fixes · ' + gpsKm(s.g).toFixed(2) + ' km' : (s.gps ? 'no fix received' : 'off')}${s.nt ? '<br>' + esc(s.nt) : ''}</div>
+      <div class="b"><button data-a="share" data-id="${s.id}">Share CSV</button><button data-a="put" data-id="${s.id}">${s.drive ? 'Put save again' : 'Put save'}</button><button data-a="sum" data-id="${s.id}">Summary</button><button data-a="dl" data-id="${s.id}">Download</button>${s.g && s.g.t.length ? `<button data-a="gpx" data-id="${s.id}">GPX</button>` : ''}<button data-a="del" data-id="${s.id}">Delete</button></div>
     </div>`).join('') : '<p class="note">No recordings yet. Place the phone flat on the component, set a start delay, and tap Start.</p>';
 }
 const uname = () => $('unit').value === 'g' ? 'g' : 'm/s²';
@@ -460,6 +479,7 @@ $('list').addEventListener('click', async e => {
   if (b.dataset.a === 'dl') dl(s);
   if (b.dataset.a === 'gpx') dlGpx(s);
   if (b.dataset.a === 'sum') showSummary(s);
+  if (b.dataset.a === 'put') putSave(s, b);
   if (b.dataset.a === 'share') share(s);
   if (b.dataset.a === 'del') {
     if (!pending[s.id]) { pending[s.id] = 1; b.textContent = 'Tap to confirm'; setTimeout(() => { delete pending[s.id]; b.textContent = 'Delete'; }, 3000); return; }
@@ -586,12 +606,54 @@ function drawSum() {
   const end = rows[rows.length - 1].where.split('–')[1], ew = g.measureText(end).width; g.fillText(end, w - ew - 2, h - 4);
 }
 $('sclose').addEventListener('click', () => $('sum').classList.remove('show'));
+function summaryText(s, A) {
+  const worst = sevSort(A.rows).slice(0, 5), pct = Math.round(A.nF / A.rows.length * 100);
+  const verdict = { Good: 'Good: normal mining road', Fair: 'Fair: acceptable, some rough stretches', Poor: 'Poor: needs grading' }[A.overall];
+  return [`Road summary · ${s.eq || 'No unit ID'} · ${new Date(s.id).toLocaleString()}`, verdict,
+    `${A.nP} spot(s) need grading. ${pct}% of the road is rougher than normal.`,
+    `Measured: ${A.useGps ? A.km.toFixed(2) + ' km' : mmss(A.dur)} · Avg speed: ${A.useGps ? A.spd.toFixed(0) + ' km/h' : '–'} · Hard bumps: ${A.bumps.length}`,
+    'Roughest spots:', ...worst.map((r) => `- ${r.where}: ${r.rating}, ${r.x.toFixed(2)}× normal, ${r.bumps} bumps`)].join('\n');
+}
+$('sput').addEventListener('click', (e) => { if (sumCur) putSave(sumCur.s, e.currentTarget); });
+
+// ---------- Put save (Google Drive) ----------
+let putUrl = '';
+async function putSave(s, btn) {
+  if (!SEND_URL) { msg('Put save is not set up yet: the Google Drive link (SEND_URL) is missing in this page.'); return; }
+  const by = $('by').value.trim() || s.by || '';
+  if (!by) { msg('Type your name under Record details first, then tap Put save again.'); $('by').scrollIntoView({ block: 'center' }); $('by').focus(); return; }
+  saveSet(); if (!s.by) s.by = by;
+  const old = btn ? btn.textContent : ''; if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    let summary = ''; try { const A = analyze(s); if (!A.err) summary = summaryText(s, A); } catch (e) {}
+    const body = JSON.stringify({ filename: fname(s), csv: csv(s), by, email: $('em').value.trim(), eq: s.eq, pt: s.pt, nt: s.nt, start: s.iso, summary });
+    const r = await fetch(SEND_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'the Drive script refused it');
+    if (!/^https:\/\//.test(j.url || '')) throw new Error('no link came back');
+    s.drive = { url: j.url, at: new Date().toISOString(), by };
+    try { await DB.put(s); } catch (e) {}
+    load(); msg('');
+    putUrl = j.url;
+    $('putlink').textContent = j.url; $('putlink').href = j.url;
+    $('putnote').textContent = (j.name ? j.name + '. ' : '') + (j.emailed ? 'The link was also emailed to ' + $('em').value.trim() + '.' : 'Tap Share link to send it to yourself or the team.');
+    $('putbox').classList.add('show');
+    try { navigator.vibrate?.(120); } catch (e) {}
+  } catch (e) {
+    msg('Put save failed: ' + e.message + '. Check the internet connection and try again. The recording is still saved on this phone.');
+  } finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
+}
+$('putopen').addEventListener('click', () => { if (putUrl) window.open(putUrl, '_blank', 'noopener'); });
+$('putshare').addEventListener('click', async () => {
+  if (!putUrl) return;
+  try { if (navigator.share) await navigator.share({ title: 'Road recording', url: putUrl }); else { await navigator.clipboard.writeText(putUrl); $('putcopy').textContent = 'Copied'; } } catch (e) {}
+});
+$('putcopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(putUrl); $('putcopy').textContent = 'Copied'; setTimeout(() => $('putcopy').textContent = 'Copy', 2000); } catch (e) {} });
+$('putclose').addEventListener('click', () => $('putbox').classList.remove('show'));
+
 $('sshare').addEventListener('click', async () => {
   if (!sumCur || sumCur.A.err) return;
-  const { s, A } = sumCur, worst = sevSort(A.rows).slice(0, 5);
-  const txt = [`Road summary · ${s.eq || 'No unit ID'} · ${new Date(s.id).toLocaleString()}`, $('sverd').textContent, $('stext').textContent,
-    `Measured: ${$('skm').textContent} · Avg speed: ${$('sspd').textContent} · Hard bumps: ${A.bumps.length}`,
-    'Roughest spots:', ...worst.map((r) => `- ${r.where}: ${r.rating}, ${r.x.toFixed(2)}× normal, ${r.bumps} bumps`)].join('\n');
+  const txt = summaryText(sumCur.s, sumCur.A);
   try { if (navigator.share) await navigator.share({ text: txt }); else { await navigator.clipboard.writeText(txt); msg('Summary copied.'); } } catch (e) {}
 });
 window.addEventListener('resize', drawSum);
