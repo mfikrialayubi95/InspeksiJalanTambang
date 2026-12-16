@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#15171b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Accelerometer + GPS recorder</title>
+<style>
+:root{color-scheme:dark;--bg:#15171b;--panel:#1f2228;--line:#2e323a;--ink:#f2f3f5;--dim:#9aa1ad;--acc:#ffc400;--x:#ff5a4f;--y:#3fd47a;--z:#4aa3ff;--m:#f2f3f5;--bad:#ff5a4f}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body{padding:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+main{max-width:760px;margin:0 auto;display:grid;gap:14px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1{font-size:22px;margin:0;line-height:1.1}
+h2{font-size:16px;margin:0 0 8px}
+.pill{font-size:13px;padding:4px 10px;border-radius:99px;background:var(--panel);color:var(--dim);white-space:nowrap}
+.pill.rec{background:var(--bad);color:#fff}
+.pill.wait{background:var(--acc);color:#111}
+section{background:var(--panel);border-radius:14px;padding:14px}
+canvas{display:block;width:100%;border-radius:8px;background:#111317}
+#live{height:200px}#spec{height:130px}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--dim);margin-top:6px;flex-wrap:wrap}
+.legend b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}
+.big div{background:#111317;border-radius:10px;padding:8px 4px}
+.big span{display:block;font-size:12px;color:var(--dim)}
+.big strong{font-size:22px;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;font-size:16px;color:var(--ink);background:#111317;border:1px solid var(--line);border-radius:10px;min-height:46px;padding:8px 12px}
+button{cursor:pointer;font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45}
+#go{background:var(--acc);color:#111;border:0;font-size:18px;min-height:56px;width:100%}
+#go.stop{background:var(--bad);color:#fff}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label{display:grid;gap:4px;font-size:13px;color:var(--dim)}
+.chk{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);min-height:44px}
+.chk input{min-height:0;width:22px;height:22px;accent-color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 4px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--dim);font-weight:500}
+.scroll{overflow-x:auto}
+.sess{display:grid;gap:8px}
+.s{background:#111317;border-radius:10px;padding:10px;display:grid;gap:8px}
+.s .t{font-weight:600}.s .d{font-size:13px;color:var(--dim)}
+.s .b{display:flex;gap:8px;flex-wrap:wrap}.s .b button{flex:1;min-width:90px}
+.note{font-size:13px;color:var(--dim);margin:6px 0 0}
+#msg{display:none;background:#3a2a00;color:#ffe08a;border-radius:10px;padding:10px 12px;font-size:14px}
+#msg.show{display:block}
+#count{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.82);font-size:96px;font-weight:800;color:var(--acc);z-index:9}
+#count.show{display:grid}
+.gps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gps div{background:#111317;border-radius:10px;padding:8px 10px}
+.gps span{display:block;font-size:12px;color:var(--dim)}
+.gps strong{font-size:17px;font-variant-numeric:tabular-nums}
+#sum{display:none}#sum.show{display:block}
+.verdict{font-size:26px;font-weight:800;margin:2px 0 6px}
+.kp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center;margin:10px 0}
+.kp div{background:#111317;border-radius:10px;padding:8px 4px}.kp span{display:block;font-size:12px;color:var(--dim)}.kp strong{font-size:19px;font-variant-numeric:tabular-nums}
+#smap{height:260px;margin-top:8px}#sbar{height:170px;margin-top:8px}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:700;color:#111}
+.ok{color:var(--y)}.warn{color:var(--acc)}.err{color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Accelerometer + GPS recorder</h1>
+  <span id="state" class="pill">Idle</span>
+</header>
+
+<div id="msg"></div>
+
+<section>
+  <canvas id="live"></canvas>
+  <div class="legend"><span><b style="background:var(--x)"></b>X</span><span><b style="background:var(--y)"></b>Y</span><span><b style="background:var(--z)"></b>Z</span><span><b style="background:var(--m)"></b>|a|</span><span id="win">last 10 s</span></div>
+</section>
+
+<section class="big">
+  <div><span>Elapsed</span><strong id="el">0:00</strong></div>
+  <div><span>Sample rate</span><strong id="hz">–</strong></div>
+  <div><span>Samples</span><strong id="n">0</strong></div>
+</section>
+
+<section>
+  <button id="go">Start recording</button>
+  <div class="row" style="margin-top:10px">
+    <label>Start delay<select id="delay"><option value="0">None</option><option value="3">3 s</option><option value="5" selected>5 s</option><option value="10">10 s</option></select></label>
+    <label>Auto-stop<select id="dur"><option value="0">Manual</option><option value="10">10 s</option><option value="30" selected>30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="1800">30 min</option><option value="3600">60 min</option></select></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label>Units<select id="unit"><option value="ms2">m/s²</option><option value="g">g</option></select></label>
+    <label>Signal<select id="mode"><option value="lin">Without gravity</option><option value="grav">With gravity</option></select></label>
+  </div>
+  <label class="chk" style="margin-top:6px"><input type="checkbox" id="gpson" checked> Record GPS position and speed</label>
+</section>
+
+<section>
+  <h2>GPS</h2>
+  <div class="gps">
+    <div><span>Status</span><strong id="gst">Off</strong></div>
+    <div><span>Accuracy</span><strong id="gacc">–</strong></div>
+    <div><span>Speed</span><strong id="gspd">–</strong></div>
+    <div><span>Distance</span><strong id="gdist">–</strong></div>
+    <div style="grid-column:1/-1"><span>Position</span><strong id="gpos">–</strong></div>
+  </div>
+  <p class="note">GPS starts when you tap Start, so it can get a fix during the start delay. Wait for accuracy under about 15 m before driving off. Keep the screen on: the phone stops GPS and motion sensors when it locks.</p>
+</section>
+
+<section>
+  <h2>Record details</h2>
+  <div class="row">
+    <label>Unit / equipment ID<input id="eq" placeholder="e.g. HD785-123" autocomplete="off"></label>
+    <label>Measurement point<input id="pt" placeholder="e.g. Engine mount LH" autocomplete="off"></label>
+  </div>
+  <label style="margin-top:10px">Notes<input id="nt" placeholder="Condition, RPM, operator…" autocomplete="off"></label>
+</section>
+
+<section>
+  <h2>Live statistics</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Axis</th><th>Min</th><th>Max</th><th>Mean</th><th>RMS</th><th>Pk-Pk</th></tr></thead>
+    <tbody id="stats"></tbody>
+  </table></div>
+  <p class="note">RMS is calculated after removing the mean (AC component). Values in <span id="ulab">m/s²</span>.</p>
+</section>
+
+<section>
+  <h2>Vibration spectrum (|a|)</h2>
+  <canvas id="spec"></canvas>
+  <p class="note" id="peak">Dominant frequency: –</p>
+</section>
+
+<section id="sum">
+  <h2>Road summary <span id="sname" style="font-weight:400;color:var(--dim)"></span></h2>
+  <div class="verdict" id="sverd">–</div>
+  <p class="note" id="stext" style="font-size:15px;color:var(--ink)"></p>
+  <div class="kp">
+    <div><span>Measured</span><strong id="skm">–</strong></div>
+    <div><span>Need grading</span><strong id="spoor">–</strong></div>
+    <div><span>Rougher than normal</span><strong id="sfair">–</strong></div>
+    <div><span>Hard bumps</span><strong id="sbump">–</strong></div>
+    <div><span>Avg speed</span><strong id="sspd">–</strong></div>
+    <div><span>Normal level</span><strong id="sbase">–</strong></div>
+  </div>
+  <canvas id="smap"></canvas>
+  <div class="legend"><span><b style="background:var(--y)"></b>Good</span><span><b style="background:var(--acc)"></b>Fair</span><span><b style="background:var(--bad)"></b>Poor</span><span><b style="background:#fff;border-radius:50%"></b>Hard bump</span><span>▲ start ■ end</span></div>
+  <canvas id="sbar"></canvas>
+  <p class="note">Vertical vibration (RMS) per segment. Dashed lines: Fair at 1.2× and Poor at 1.5× the normal level.</p>
+  <h2 style="margin-top:12px">Roughest spots</h2>
+  <div class="scroll"><table><thead><tr><th>Where</th><th>Rating</th><th>Vib (m/s²)</th><th>× normal</th><th>Bumps</th></tr></thead><tbody id="sworst"></tbody></table></div>
+  <div class="b" style="display:flex;gap:8px;margin-top:10px"><button id="sshare" style="flex:1">Share summary</button><button id="sclose" style="flex:1">Close</button></div>
+  <p class="note">How it is rated: each segment is compared with this road's own normal level (the vibration of its smoothest quarter). Good under 1.2×, Fair 1.2–1.5×, Poor 1.5× or more or 3+ hard bumps (jolts over 6 m/s²) in one segment. The axis with the most vibration is taken as vertical, so lay or mount the phone flat. Compare runs made with the same vehicle and phone position.</p>
+</section>
+
+<section>
+  <h2>Saved recordings</h2>
+  <div id="list" class="sess"></div>
+  <p class="note">Recordings are kept on this phone only. Use CSV to send them to a laptop or share.</p>
+</section>
+</main>
+<div id="count"></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const G = 9.80665;
+const WIN = 10000;            // live window ms
+let rec = null;               // active recording
+let buf = [];                 // live buffer [{t,x,y,z}]
+let listening = false, sensorSeen = false, wake = null, timer = null, demo = null;
+let sessions = [];
+
+// ---------- storage (IndexedDB with localStorage fallback) ----------
+const DB = {
+  db: null,
+  async open() {
+    if (this.db) return this.db;
+    this.db = await new Promise((res, rej) => {
+      const r = indexedDB.open('accelrec', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('s', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return this.db;
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('s', mode), st = t.objectStore('s'), r = fn(st);
+      t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error);
+    });
+  },
+  all() { return this.tx('readonly', s => s.getAll()); },
+  put(v) { return this.tx('readwrite', s => s.put(v)); },
+  del(id) { return this.tx('readwrite', s => s.delete(id)); }
+};
+
+// ---------- settings memory ----------
+const keep = ['delay', 'dur', 'unit', 'mode', 'eq', 'pt', 'nt', 'gpson'];
+try { const s = JSON.parse(localStorage.getItem('accelrec.set') || '{}'); keep.forEach(k => { if (s[k] != null) { if ($(k).type === 'checkbox') $(k).checked = !!s[k]; else $(k).value = s[k]; } }); } catch (e) {}
+const saveSet = () => { try { const s = {}; keep.forEach(k => s[k] = $(k).type === 'checkbox' ? $(k).checked : $(k).value); localStorage.setItem('accelrec.set', JSON.stringify(s)); } catch (e) {} };
+keep.forEach(k => $(k).addEventListener('change', saveSet));
+
+const msg = t => { $('msg').textContent = t || ''; $('msg').classList.toggle('show', !!t); };
+const conv = () => $('unit').value === 'g' ? 1 / G : 1;
+const fmt = v => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(3);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- sensor ----------
+function onMotion(e) {
+  const useG = $('mode').value === 'grav';
+  let a = useG ? e.accelerationIncludingGravity : e.acceleration;
+  if (!a || a.x == null) { a = e.accelerationIncludingGravity; }
+  if (!a || a.x == null) return;
+  sensorSeen = true;
+  const r = e.rotationRate || {};
+  push(performance.now(), a.x, a.y, a.z, r.alpha, r.beta, r.gamma);
+}
+
+function push(t, x, y, z, ra, rb, rg) {
+  const m = Math.sqrt(x * x + y * y + z * z);
+  buf.push({ t, x, y, z, m });
+  while (buf.length && t - buf[0].t > WIN) buf.shift();
+  if (rec && rec.live) {
+    if (rec.t0 == null) rec.t0 = t;
+    const d = rec.d;
+    d.t.push(+(t - rec.t0).toFixed(2)); d.x.push(x); d.y.push(y); d.z.push(z);
+    d.ra.push(ra ?? null); d.rb.push(rb ?? null); d.rg.push(rg ?? null);
+  }
+}
+
+async function startSensor() {
+  if (listening) return true;
+  if (!window.isSecureContext) {
+    msg('Motion sensors need a secure page. Open this app from an https:// address (or as a local file in Chrome on Android).');
+  }
+  if (typeof DeviceMotionEvent === 'undefined') {
+    msg('This browser has no motion sensor support. Use Chrome (Android) or Safari (iPhone).');
+    return false;
+  }
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    try {
+      const p = await DeviceMotionEvent.requestPermission();
+      if (p !== 'granted') { msg('Motion access was denied. On iPhone: close the tab, reopen the page and tap Allow.'); return false; }
+    } catch (e) { msg('Could not request motion access: ' + e.message); return false; }
+  }
+  window.addEventListener('devicemotion', onMotion);
+  listening = true;
+  setTimeout(() => {
+    if (!sensorSeen && !demo) msg('No sensor data is arriving. This device may have no accelerometer, or the browser is blocking it. Check that the page is opened over https and motion access is allowed in browser settings. Add #demo to the address to test with a simulated signal.');
+  }, 2000);
+  return true;
+}
+
+function startDemo() {
+  if (demo) return;
+  let ph = 0;
+  demo = setInterval(() => {
+    ph += 1 / 60;
+    const n = () => (Math.random() - .5) * .3;
+    push(performance.now(), 0.8 * Math.sin(2 * Math.PI * 12 * ph) + n(), 0.4 * Math.sin(2 * Math.PI * 25 * ph) + n(), 0.2 * Math.sin(2 * Math.PI * 7 * ph) + n(), 0, 0, 0);
+  }, 1000 / 60);
+  msg('Demo mode: showing a simulated signal, not the real sensor.');
+}
+
+// ---------- GPS ----------
+let gWatch = null, gLast = null, gDist = 0;
+function hav(a, b) {
+  const R = 6371000, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r;
+  const s = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+function gStatus(t, cls) { $('gst').textContent = t; $('gst').className = cls || ''; }
+function startGps() {
+  if (gWatch != null || !$('gpson').checked) return;
+  if (!('geolocation' in navigator)) { gStatus('Not supported', 'err'); return; }
+  gLast = null; gDist = 0;
+  ['gacc', 'gspd', 'gdist', 'gpos'].forEach(k => $(k).textContent = '–');
+  if (!window.isSecureContext) { gStatus('Blocked (not https)', 'err'); msg('GPS is blocked because this page is not opened from a secure https:// address. Open it in Safari from an https:// link.'); return; }
+  gStatus('Searching…', 'warn');
+  let heard = false;
+  setTimeout(() => { if (!heard && gWatch != null) { gStatus('No answer', 'err'); msg('The GPS is not answering at all. The app showing this page is probably blocking location, or never asked for it. Open the page in Safari from an https:// address, and check Settings > Privacy & Security > Location Services is on.'); } }, 20000);
+  gWatch = navigator.geolocation.watchPosition(p => { heard = true; onFix(p); }, e => { heard = true; if (e.code !== 1 && gLast && performance.now() - gLast.at < 5000) return;  // ignore brief hiccups while fixes still arrive
+   
+    gStatus(e.code === 1 ? 'Denied' : e.code === 3 ? 'Timeout, retrying' : 'No fix', e.code === 1 ? 'err' : 'warn');
+    if (e.code === 1) msg('Location access was denied. Allow location for this page in the browser settings (iPhone: Settings > Privacy > Location Services > Safari Websites), then reload.');
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+}
+function stopGps() { if (gWatch != null) navigator.geolocation.clearWatch(gWatch); gWatch = null; gStatus('Off'); }
+function onFix(p) {
+  const now = performance.now(), c = p.coords;
+  const f = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, alt: c.altitude, spd: c.speed, at: now };
+  // phones sometimes give no speed: work it out from the last fix
+  if ((f.spd == null || isNaN(f.spd)) && gLast) { const dt = (now - gLast.at) / 1000; f.spd = dt > 0 ? hav(gLast, f) / dt : null; }
+  if (gLast && f.acc < 30) gDist += hav(gLast, f);
+  gLast = f;
+  gStatus(f.acc <= 15 ? 'Good fix' : f.acc <= 30 ? 'Weak fix' : 'Poor fix', f.acc <= 15 ? 'ok' : 'warn');
+  $('gacc').textContent = '±' + f.acc.toFixed(0) + ' m';
+  $('gspd').textContent = f.spd == null ? '–' : (f.spd * 3.6).toFixed(1) + ' km/h';
+  $('gdist').textContent = (gDist / 1000).toFixed(2) + ' km';
+  $('gpos').textContent = f.lat.toFixed(6) + ', ' + f.lon.toFixed(6);
+  if (rec && rec.live && rec.t0 != null) {
+    const g = rec.g; g.t.push(+(now - rec.t0).toFixed(1)); g.lat.push(f.lat); g.lon.push(f.lon);
+    g.acc.push(f.acc); g.alt.push(f.alt); g.spd.push(f.spd); g.ts.push(p.timestamp);
+  }
+}
+
+// ---------- recording ----------
+async function wakeOn() { try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} }
+function wakeOff() { try { wake?.release(); } catch (e) {} wake = null; }
+
+async function begin() {
+  if (!demo && !(await startSensor())) return;
+  saveSet(); wakeOn(); startGps();
+  rec = { live: false, t0: null, start: null, d: { t: [], x: [], y: [], z: [], ra: [], rb: [], rg: [] }, g: { t: [], lat: [], lon: [], acc: [], alt: [], spd: [], ts: [] } };
+  setBtn(true);
+  let n = +$('delay').value;
+  if (n > 0) {
+    $('state').textContent = 'Get ready'; $('state').className = 'pill wait';
+    $('count').classList.add('show');
+    while (n > 0 && rec) { $('count').textContent = n; try { navigator.vibrate?.(60); } catch (e) {} await new Promise(r => setTimeout(r, 1000)); n--; }
+    $('count').classList.remove('show');
+    if (!rec) return;
+  }
+  try { navigator.vibrate?.(200); } catch (e) {}
+  rec.live = true; rec.start = new Date();
+  $('state').textContent = 'Recording'; $('state').className = 'pill rec';
+  const dur = +$('dur').value * 1000;
+  timer = setInterval(() => {
+    if (!rec) return;
+    const ms = Date.now() - rec.start.getTime();
+    $('el').textContent = Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+    $('n').textContent = rec.d.t.length;
+    if (dur && ms >= dur) finish();
+  }, 200);
+}
+
+async function finish() {
+  clearInterval(timer); timer = null;
+  $('count').classList.remove('show');
+  const r = rec; rec = null; setBtn(false); wakeOff(); stopGps();
+  $('state').textContent = 'Idle'; $('state').className = 'pill';
+  try { navigator.vibrate?.([100, 80, 100]); } catch (e) {}
+  if (!r || !r.live || r.d.t.length < 2) { msg(r && r.live ? 'Nothing was recorded: no sensor data arrived.' : ''); return; }
+  const d = r.d, dur = d.t[d.t.length - 1] / 1000;
+  const s = {
+    id: r.start.getTime(), start: r.start.toString(), iso: localIso(r.start),
+    eq: $('eq').value.trim(), pt: $('pt').value.trim(), nt: $('nt').value.trim(),
+    mode: $('mode').value, demo: !!demo, hz: (d.t.length - 1) / dur, dur, d, g: r.g, gps: $('gpson').checked,
+    ua: navigator.userAgent
+  };
+  try { await DB.put(s); } catch (e) { msg('Could not save on this phone (' + e.message + '). Downloading CSV now instead.'); dl(s); }
+  load();
+  showSummary(s);
+}
+
+function localIso(d) {
+  const p = n => String(n).padStart(2, '0'), o = -d.getTimezoneOffset();
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + (o >= 0 ? '+' : '-') + p(Math.floor(Math.abs(o) / 60)) + ':' + p(Math.abs(o) % 60);
+}
+
+function setBtn(on) {
+  $('go').textContent = on ? 'Stop' : 'Start recording';
+  $('go').classList.toggle('stop', on);
+  ['delay', 'dur', 'mode', 'gpson'].forEach(k => $(k).disabled = on);
+}
+
+$('go').addEventListener('click', () => rec ? finish() : begin());
+
+// ---------- CSV ----------
+function csv(s) {
+  const d = s.d, L = [];
+  L.push('# Accelerometer recording');
+  L.push('# start,' + s.iso);
+  L.push('# equipment,' + q(s.eq));
+  L.push('# point,' + q(s.pt));
+  L.push('# notes,' + q(s.nt));
+  L.push('# signal,' + (s.mode === 'grav' ? 'including gravity' : 'without gravity (linear)'));
+  L.push('# sample_rate_hz,' + s.hz.toFixed(2));
+  L.push('# duration_s,' + s.dur.toFixed(3));
+  if (s.demo) L.push('# WARNING,simulated demo signal');
+  const g = s.g && s.g.t.length ? s.g : null;
+  L.push('# gps,' + (g ? g.t.length + ' fixes, ' + (gpsKm(g)).toFixed(3) + ' km (lat/lon/speed interpolated between fixes; gps_acc_m from the nearest fix)' : (s.gps ? 'on, no fix received' : 'off')));
+  L.push('# device,' + q(s.ua));
+  L.push('t_ms,ax_ms2,ay_ms2,az_ms2,amag_ms2,rot_alpha_dps,rot_beta_dps,rot_gamma_dps,lat,lon,gps_speed_kmh,gps_acc_m');
+  let j = 0;
+  for (let i = 0; i < d.t.length; i++) {
+    const x = d.x[i], y = d.y[i], z = d.z[i];
+    let gc = ['', '', '', ''];
+    if (g) {
+      const t = d.t[i];
+      while (j < g.t.length - 2 && g.t[j + 1] <= t) j++;
+      if (t >= g.t[0] && t <= g.t[g.t.length - 1] + 2000) {
+        const k = g.t.length > 1 && t > g.t[j] ? Math.min(1, (t - g.t[j]) / (g.t[j + 1] - g.t[j] || 1)) : 0, n = j + (g.t.length > 1 ? 1 : 0);
+        const L2 = (a) => a[j] == null || a[n] == null ? a[j] : a[j] + (a[n] - a[j]) * k;
+        const sp = L2(g.spd), near = k < 0.5 ? j : n;
+        gc = [L2(g.lat).toFixed(7), L2(g.lon).toFixed(7), sp == null ? '' : (sp * 3.6).toFixed(2), g.acc[near].toFixed(1)];
+      }
+    }
+    L.push([d.t[i], x.toFixed(5), y.toFixed(5), z.toFixed(5), Math.sqrt(x * x + y * y + z * z).toFixed(5), nz(d.ra[i]), nz(d.rb[i]), nz(d.rg[i]), ...gc].join(','));
+  }
+  return L.join('\n') + '\n';
+}
+function gpsKm(g) { let m = 0; for (let i = 1; i < g.t.length; i++) if (g.acc[i] < 30) m += hav({ lat: g.lat[i - 1], lon: g.lon[i - 1] }, { lat: g.lat[i], lon: g.lon[i] }); return m / 1000; }
+function gpx(s) {
+  const g = s.g, L = ['<?xml version="1.0" encoding="UTF-8"?>', '<gpx version="1.1" creator="Accelerometer + GPS recorder" xmlns="http://www.topografix.com/GPX/1/1">', '<trk><name>' + esc(s.eq || 'Recording') + ' ' + esc(s.iso) + '</name><trkseg>'];
+  for (let i = 0; i < g.t.length; i++) L.push('<trkpt lat="' + g.lat[i].toFixed(7) + '" lon="' + g.lon[i].toFixed(7) + '">' + (g.alt[i] == null ? '' : '<ele>' + g.alt[i].toFixed(1) + '</ele>') + '<time>' + new Date(g.ts[i]).toISOString() + '</time></trkpt>');
+  L.push('</trkseg></trk></gpx>'); return L.join('\n') + '\n';
+}
+function dlGpx(s) {
+  const blob = new Blob([gpx(s)], { type: 'application/gpx+xml' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = fname(s).replace(/\.csv$/, '.gpx');
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+const nz = v => v == null ? '' : (+v).toFixed(4);
+const fname = s => ['accel', s.eq || 'unit', s.pt, s.iso.slice(0, 19).replace(/[:T]/g, '-')].filter(Boolean).join('_').replace(/[^\w.-]+/g, '-') + '.csv';
+
+function dl(s) {
+  const blob = new Blob([csv(s)], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = fname(s);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+async function share(s) {
+  const f = new File([csv(s)], fname(s), { type: 'text/csv' });
+  if (navigator.canShare?.({ files: [f] })) {
+    try { await navigator.share({ files: [f], title: fname(s) }); } catch (e) { if (e.name !== 'AbortError') dl(s); }
+  } else dl(s);
+}
+
+// ---------- saved list ----------
+async function load() {
+  try { sessions = (await DB.all()).sort((a, b) => b.id - a.id); } catch (e) { sessions = []; }
+  $('list').innerHTML = sessions.length ? sessions.map(s => `
+    <div class="s">
+      <div class="t">${esc(s.eq || 'No unit ID')}${s.pt ? ' · ' + esc(s.pt) : ''}${s.demo ? ' (demo)' : ''}</div>
+      <div class="d">${esc(new Date(s.id).toLocaleString())} · ${s.dur.toFixed(1)} s · ${s.hz.toFixed(0)} Hz · ${s.d.t.length} samples · RMS |a| ${fmt(rmsMag(s.d) * conv())} ${uname()}<br>GPS: ${s.g && s.g.t.length ? s.g.t.length + ' fixes · ' + gpsKm(s.g).toFixed(2) + ' km' : (s.gps ? 'no fix received' : 'off')}${s.nt ? '<br>' + esc(s.nt) : ''}</div>
+      <div class="b"><button data-a="share" data-id="${s.id}">Share CSV</button><button data-a="sum" data-id="${s.id}">Summary</button><button data-a="dl" data-id="${s.id}">Download</button>${s.g && s.g.t.length ? `<button data-a="gpx" data-id="${s.id}">GPX</button>` : ''}<button data-a="del" data-id="${s.id}">Delete</button></div>
+    </div>`).join('') : '<p class="note">No recordings yet. Place the phone flat on the component, set a start delay, and tap Start.</p>';
+}
+const uname = () => $('unit').value === 'g' ? 'g' : 'm/s²';
+function rmsMag(d) {
+  const n = d.x.length; let s = 0, s2 = 0;
+  for (let i = 0; i < n; i++) { const m = Math.hypot(d.x[i], d.y[i], d.z[i]); s += m; s2 += m * m; }
+  return Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2));
+}
+
+const pending = {};
+$('list').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const s = sessions.find(v => String(v.id) === b.dataset.id); if (!s) return;
+  if (b.dataset.a === 'dl') dl(s);
+  if (b.dataset.a === 'gpx') dlGpx(s);
+  if (b.dataset.a === 'sum') showSummary(s);
+  if (b.dataset.a === 'share') share(s);
+  if (b.dataset.a === 'del') {
+    if (!pending[s.id]) { pending[s.id] = 1; b.textContent = 'Tap to confirm'; setTimeout(() => { delete pending[s.id]; b.textContent = 'Delete'; }, 3000); return; }
+    delete pending[s.id];
+    await DB.del(s.id); load();
+  }
+});
+
+// ---------- road summary ----------
+function biquad(x, fs, fc, type) {
+  const w = Math.tan(Math.PI * fc / fs), q = Math.SQRT1_2, n = 1 / (1 + w / q + w * w);
+  let b0, b1, b2;
+  if (type === 'lp') { b0 = w * w * n; b1 = 2 * b0; b2 = b0; } else { b0 = n; b1 = -2 * n; b2 = n; }
+  const a1 = 2 * (w * w - 1) * n, a2 = (1 - w / q + w * w) * n;
+  const run = (v) => { const o = new Float64Array(v.length); let x1 = v[0], x2 = v[0], y1 = type === 'lp' ? v[0] : 0, y2 = y1;
+    for (let i = 0; i < v.length; i++) { const y = b0 * v[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = v[i]; y2 = y1; y1 = y; o[i] = y; } return o; };
+  return run(run(Float64Array.from(x)).reverse()).reverse();   // forward + backward: no time shift
+}
+function band(v, fs) { let o = biquad(v, fs, 0.5, 'hp'); if (fs > 45) o = biquad(o, fs, 20, 'lp'); return o; }
+const rateOf = (v, bumps, base) => (v >= 1.5 * base || bumps >= 3) ? 'Poor' : v >= 1.2 * base ? 'Fair' : 'Good';
+const RCOL = { Good: '#3fd47a', Fair: '#ffc400', Poor: '#ff5a4f' };
+
+function analyze(s) {
+  const d = s.d, n = d.t.length, fs = s.hz;
+  if (n < fs * 5) return { err: 'The recording is too short for a road summary (under 5 s).' };
+  const ax = ['x', 'y', 'z'].map((k) => band(d[k], fs));
+  const varr = ax.map((a) => a.reduce((m, v) => m + v * v, 0));
+  const vi = varr.indexOf(Math.max(...varr)), v = ax[vi];
+  const g = s.g && s.g.t.length >= 2 ? s.g : null;
+  const pos = new Float64Array(n);           // metres (GPS) or seconds (no GPS) along the trip
+  let lat = null, lon = null, cum = null;
+  if (g) {
+    cum = [0]; for (let i = 1; i < g.t.length; i++) cum.push(cum[i - 1] + (g.acc[i] < 30 && g.acc[i - 1] < 30 ? hav({ lat: g.lat[i - 1], lon: g.lon[i - 1] }, { lat: g.lat[i], lon: g.lon[i] }) : 0));
+    lat = new Float64Array(n); lon = new Float64Array(n);
+    let j = 0;
+    for (let i = 0; i < n; i++) {
+      const t = d.t[i]; while (j < g.t.length - 2 && g.t[j + 1] <= t) j++;
+      const k = Math.max(0, Math.min(1, (t - g.t[j]) / ((g.t[j + 1] - g.t[j]) || 1)));
+      pos[i] = cum[j] + (cum[j + 1] - cum[j]) * k; lat[i] = g.lat[j] + (g.lat[j + 1] - g.lat[j]) * k; lon[i] = g.lon[j] + (g.lon[j + 1] - g.lon[j]) * k;
+    }
+  } else for (let i = 0; i < n; i++) pos[i] = d.t[i] / 1000;
+  const useGps = !!g && cum[cum.length - 1] >= 200;
+  if (!useGps) for (let i = 0; i < n; i++) pos[i] = d.t[i] / 1000;
+  const SEG = useGps ? 100 : 10;               // 100 m, or 10 s without GPS
+  const bumps = []; let lastB = -1e9;
+  for (let i = 0; i < n; i++) if (Math.abs(v[i]) > 6 && d.t[i] - lastB > 500) { bumps.push(i); lastB = d.t[i]; }
+  const segs = new Map();
+  for (let i = 0; i < n; i++) {
+    const k = Math.floor(pos[i] / SEG); let o = segs.get(k);
+    if (!o) { o = { k, s2: 0, c: 0, p0: pos[i], p1: pos[i], t0: d.t[i], t1: d.t[i], bumps: 0, la: 0, lo: 0 }; segs.set(k, o); }
+    o.s2 += v[i] * v[i]; o.c++; o.p1 = pos[i]; o.t1 = d.t[i]; if (lat) { o.la += lat[i]; o.lo += lon[i]; }
+  }
+  bumps.forEach((i) => { const o = segs.get(Math.floor(pos[i] / SEG)); if (o) o.bumps++; });
+  let rows = [...segs.values()].filter((o) => o.p1 - o.p0 >= SEG / 2).map((o) => ({
+    ...o, rms: Math.sqrt(o.s2 / o.c), spd: useGps ? (o.p1 - o.p0) / ((o.t1 - o.t0) / 1000) * 3.6 : null,
+    where: useGps ? (o.k * SEG / 1000).toFixed(1) + '–' + ((o.k + 1) * SEG / 1000).toFixed(1) + ' km' : mmss(o.k * SEG) + '–' + mmss((o.k + 1) * SEG),
+  }));
+  if (!rows.length) return { err: 'Not enough moving data for a road summary.' };
+  const sorted = rows.map((r) => r.rms).sort((a, b) => a - b);
+  const base = sorted[Math.floor((sorted.length - 1) * 0.25)];
+  rows.forEach((r) => { r.x = r.rms / base; r.rating = rateOf(r.rms, r.bumps, base); });
+  const nP = rows.filter((r) => r.rating === 'Poor').length, nF = rows.filter((r) => r.rating !== 'Good').length;
+  const overall = nP / rows.length > 0.2 ? 'Poor' : nF / rows.length > 0.3 ? 'Fair' : 'Good';
+  const totalKm = useGps ? cum[cum.length - 1] / 1000 : null, dur = d.t[n - 1] / 1000;
+  return { useGps, SEG, rows, base, nP, nF, overall, bumps: bumps.map((i) => ({ la: lat ? lat[i] : null, lo: lon ? lon[i] : null, pos: pos[i] })),
+    km: totalKm, dur, spd: useGps ? totalKm / (dur / 3600) : null, axis: 'XYZ'[vi], lat, lon, pos, g };
+}
+const SEV = { Poor: 2, Fair: 1, Good: 0 };
+const sevSort = (rows) => rows.slice().sort((a, b) => SEV[b.rating] - SEV[a.rating] || b.x - a.x);
+const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+
+let sumCur = null;
+function showSummary(s) {
+  const A = analyze(s); sumCur = { s, A };
+  $('sum').classList.add('show');
+  $('sname').textContent = '· ' + (s.eq || 'No unit ID') + ' · ' + new Date(s.id).toLocaleString();
+  if (A.err) { $('sverd').textContent = '–'; $('stext').textContent = A.err; ['smap', 'sbar'].forEach((k) => $(k).style.display = 'none'); $('sworst').innerHTML = ''; return; }
+  $('smap').style.display = A.useGps ? 'block' : 'none'; $('sbar').style.display = 'block';
+  const word = { Good: 'Good: normal mining road', Fair: 'Fair: acceptable, some rough stretches', Poor: 'Poor: needs grading' }[A.overall];
+  $('sverd').textContent = word; $('sverd').style.color = RCOL[A.overall];
+  const worst = sevSort(A.rows);
+  const unit = A.useGps ? 'segments of 100 m' : 'windows of 10 s (no GPS)';
+  $('stext').textContent = A.nP ? `${A.nP} spot${A.nP > 1 ? 's need' : ' needs'} grading, worst at ${worst[0].where} (${worst[0].x.toFixed(1)}× normal, ${worst[0].bumps} bumps). ${Math.round(A.nF / A.rows.length * 100)}% of the road is rougher than normal.`
+    : `No spot needs grading. ${Math.round(A.nF / A.rows.length * 100)}% of the road is rougher than normal; roughest at ${worst[0].where}.`;
+  $('skm').textContent = A.useGps ? A.km.toFixed(2) + ' km' : mmss(A.dur);
+  $('spoor').textContent = A.nP; $('sfair').textContent = Math.round(A.nF / A.rows.length * 100) + '%';
+  $('sbump').textContent = A.bumps.length; $('sspd').textContent = A.useGps ? A.spd.toFixed(0) + ' km/h' : '–';
+  $('sbase').textContent = A.base.toFixed(2) + ' m/s²';
+  $('sworst').innerHTML = worst.slice(0, 8).map((r) => `<tr><td>${r.where}</td><td><span class="tag" style="background:${RCOL[r.rating]}">${r.rating}</span></td><td>${r.rms.toFixed(2)}</td><td>${r.x.toFixed(2)}×</td><td>${r.bumps}</td></tr>`).join('');
+  drawSum();
+  $('sum').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function drawSum() {
+  if (!sumCur || sumCur.A.err) return;
+  const A = sumCur.A;
+  if (A.useGps) {
+    const [g, w, h] = fit($('smap')); g.clearRect(0, 0, w, h);
+    const n = A.lat.length, c = Math.cos(A.lat[0] * Math.PI / 180);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < n; i += 5) { const X = A.lon[i] * c, Y = -A.lat[i]; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
+    const pad = 14, k = Math.min((w - 2 * pad) / ((x1 - x0) || 1e-9), (h - 2 * pad) / ((y1 - y0) || 1e-9));
+    const ox = (w - k * (x1 - x0)) / 2, oy = (h - k * (y1 - y0)) / 2;
+    const P = (la, lo) => [ox + (lo * c - x0) * k, oy + (-la - y0) * k];
+    const rate = new Map(A.rows.map((r) => [r.k, r.rating]));
+    g.lineWidth = 5; g.lineCap = 'round';
+    for (let i = 5; i < n; i += 5) {
+      const [ax, ay] = P(A.lat[i - 5], A.lon[i - 5]), [bx, by] = P(A.lat[i], A.lon[i]);
+      g.strokeStyle = RCOL[rate.get(Math.floor(A.pos[i] / A.SEG))] || '#555'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+    }
+    g.fillStyle = '#fff'; A.bumps.forEach((b) => { const [x, y] = P(b.la, b.lo); g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); });
+    const [sx, sy] = P(A.lat[0], A.lon[0]), [ex, ey] = P(A.lat[n - 1], A.lon[n - 1]);
+    g.fillStyle = '#4aa3ff'; g.beginPath(); g.moveTo(sx, sy - 8); g.lineTo(sx - 7, sy + 5); g.lineTo(sx + 7, sy + 5); g.fill();
+    g.fillRect(ex - 6, ey - 6, 12, 12);
+  }
+  const [g, w, h] = fit($('sbar')); g.clearRect(0, 0, w, h);
+  const rows = A.rows, mx = Math.max(1.6 * A.base, ...rows.map((r) => r.rms)) * 1.08, L = 34, B = h - 18, bw = (w - L) / rows.length;
+  g.fillStyle = '#7c8491'; g.font = '11px system-ui';
+  [0, mx / 2, mx].forEach((v) => g.fillText(v.toFixed(1), 2, B - v / mx * (B - 6) + 4));
+  rows.forEach((r, i) => { const bh = r.rms / mx * (B - 6); g.fillStyle = RCOL[r.rating]; g.fillRect(L + i * bw, B - bh, Math.max(1, bw - 1), bh); });
+  g.setLineDash([4, 3]); g.strokeStyle = '#9aa1ad'; g.lineWidth = 1;
+  [1.2, 1.5].forEach((m) => { const y = B - m * A.base / mx * (B - 6); g.beginPath(); g.moveTo(L, y); g.lineTo(w, y); g.stroke(); });
+  g.setLineDash([]); g.fillStyle = '#7c8491';
+  g.fillText(rows[0].where.split('–')[0], L, h - 4);
+  const end = rows[rows.length - 1].where.split('–')[1], ew = g.measureText(end).width; g.fillText(end, w - ew - 2, h - 4);
+}
+$('sclose').addEventListener('click', () => $('sum').classList.remove('show'));
+$('sshare').addEventListener('click', async () => {
+  if (!sumCur || sumCur.A.err) return;
+  const { s, A } = sumCur, worst = sevSort(A.rows).slice(0, 5);
+  const txt = [`Road summary · ${s.eq || 'No unit ID'} · ${new Date(s.id).toLocaleString()}`, $('sverd').textContent, $('stext').textContent,
+    `Measured: ${$('skm').textContent} · Avg speed: ${$('sspd').textContent} · Hard bumps: ${A.bumps.length}`,
+    'Roughest spots:', ...worst.map((r) => `- ${r.where}: ${r.rating}, ${r.x.toFixed(2)}× normal, ${r.bumps} bumps`)].join('\n');
+  try { if (navigator.share) await navigator.share({ text: txt }); else { await navigator.clipboard.writeText(txt); msg('Summary copied.'); } } catch (e) {}
+});
+window.addEventListener('resize', drawSum);
+
+// ---------- drawing ----------
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const COL = { x: css('--x'), y: css('--y'), z: css('--z'), m: css('--m') };
+
+function fit(c) {
+  const r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
+  const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); return [g, w, h];
+}
+
+function drawLive() {
+  const [g, w, h] = fit($('live'));
+  g.clearRect(0, 0, w, h);
+  if (buf.length < 2) { g.fillStyle = '#6b7280'; g.font = '14px system-ui'; g.fillText('Waiting for sensor…', 12, 24); return; }
+  const k = conv(), now = buf[buf.length - 1].t;
+  let mx = 0.05;
+  for (const p of buf) mx = Math.max(mx, Math.abs(p.x), Math.abs(p.y), Math.abs(p.z), p.m);
+  mx *= k * 1.1;
+  g.strokeStyle = '#2a2e36'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+  g.fillStyle = '#7c8491'; g.font = '12px system-ui';
+  g.fillText('+' + fmt(mx) + ' ' + uname(), 6, 14); g.fillText('-' + fmt(mx), 6, h - 6);
+  for (const ax of ['m', 'x', 'y', 'z']) {
+    g.strokeStyle = COL[ax]; g.lineWidth = ax === 'm' ? 1 : 1.6; g.globalAlpha = ax === 'm' ? .55 : 1;
+    g.beginPath();
+    buf.forEach((p, i) => { const X = w - (now - p.t) / WIN * w, Y = h / 2 - p[ax] * k / mx * (h / 2 - 4); i ? g.lineTo(X, Y) : g.moveTo(X, Y); });
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+function stats() {
+  const k = conv(), rows = [];
+  for (const ax of ['x', 'y', 'z', 'm']) {
+    if (!buf.length) { rows.push(`<tr><td>${ax === 'm' ? '|a|' : ax.toUpperCase()}</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>`); continue; }
+    let mn = Infinity, mx = -Infinity, s = 0, s2 = 0;
+    for (const p of buf) { const v = p[ax]; if (v < mn) mn = v; if (v > mx) mx = v; s += v; s2 += v * v; }
+    const n = buf.length, mean = s / n, rms = Math.sqrt(Math.max(0, s2 / n - mean * mean));
+    rows.push(`<tr><td style="color:${COL[ax]}">${ax === 'm' ? '|a|' : ax.toUpperCase()}</td><td>${fmt(mn * k)}</td><td>${fmt(mx * k)}</td><td>${fmt(mean * k)}</td><td><strong>${fmt(rms * k)}</strong></td><td>${fmt((mx - mn) * k)}</td></tr>`);
+  }
+  $('stats').innerHTML = rows.join('');
+  $('ulab').textContent = uname();
+  if (buf.length > 10) {
+    const dt = (buf[buf.length - 1].t - buf[0].t) / (buf.length - 1);
+    $('hz').textContent = dt > 0 ? Math.round(1000 / dt) + ' Hz' : '–';
+  }
+}
+
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let j = 0; j < len / 2; j++) {
+        const u = i + j, v = u + len / 2;
+        const tr = re[v] * cr - im[v] * ci, ti = re[v] * ci + im[v] * cr;
+        re[v] = re[u] - tr; im[v] = im[u] - ti; re[u] += tr; im[u] += ti;
+        const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+}
+
+function drawSpec() {
+  const [g, w, h] = fit($('spec'));
+  g.clearRect(0, 0, w, h);
+  let N = 1; while (N * 2 <= buf.length && N < 1024) N *= 2;
+  if (N < 64) { g.fillStyle = '#6b7280'; g.font = '14px system-ui'; g.fillText('Collecting samples…', 12, 24); $('peak').textContent = 'Dominant frequency: –'; return; }
+  const seg = buf.slice(-N), fs = 1000 * (N - 1) / (seg[N - 1].t - seg[0].t);
+  let mean = 0; for (const p of seg) mean += p.m; mean /= N;
+  const re = new Float64Array(N), im = new Float64Array(N);
+  for (let i = 0; i < N; i++) re[i] = (seg[i].m - mean) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1)));
+  fft(re, im);
+  const half = N / 2, mag = new Float64Array(half);
+  let mx = 1e-9, pk = 1;
+  for (let i = 1; i < half; i++) { mag[i] = Math.hypot(re[i], im[i]) * 4 / N; if (mag[i] > mx) { mx = mag[i]; pk = i; } }
+  const nyq = fs / 2, bot = h - 18;
+  g.fillStyle = css('--acc');
+  const bw = w / half;
+  for (let i = 1; i < half; i++) { const bh = mag[i] / mx * (bot - 6); g.fillRect(i * bw, bot - bh, Math.max(1, bw - .5), bh); }
+  g.fillStyle = '#7c8491'; g.font = '12px system-ui';
+  const step = nyq > 40 ? 10 : 5;
+  for (let f = 0; f <= nyq; f += step) { const X = f / nyq * w; g.fillText(f + (f === 0 ? ' Hz' : ''), Math.min(X + 2, w - 24), h - 4); }
+  $('peak').textContent = 'Dominant frequency: ' + (pk * fs / N).toFixed(1) + ' Hz (amplitude ' + fmt(mx * conv()) + ' ' + uname() + ') · range 0–' + nyq.toFixed(0) + ' Hz';
+}
+
+let last = 0;
+function loop(t) {
+  drawLive();
+  if (t - last > 500) { stats(); drawSpec(); last = t; }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+$('unit').addEventListener('change', load);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && rec) wakeOn(); });
+
+// Android Chrome delivers motion without a permission prompt: start live view at once.
+// iPhone needs a tap first, so the first tap anywhere asks.
+if (location.hash === '#demo') startDemo();
+else if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission !== 'function') startSensor();
+else document.addEventListener('click', function once() { document.removeEventListener('click', once); startSensor(); });
+
+load();
+}
+</script>
+</body>
+</html>
