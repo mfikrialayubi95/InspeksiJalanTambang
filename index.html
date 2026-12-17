@@ -7,6 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Accelerometer + GPS recorder</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
 :root{color-scheme:dark;--bg:#15171b;--panel:#1f2228;--line:#2e323a;--ink:#f2f3f5;--dim:#9aa1ad;--acc:#ffc400;--x:#ff5a4f;--y:#3fd47a;--z:#4aa3ff;--m:#f2f3f5;--bad:#ff5a4f}
 *{box-sizing:border-box;min-width:0}
@@ -52,6 +54,11 @@ th{color:var(--dim);font-weight:500}
 #msg.show{display:block}
 #count{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.82);font-size:96px;font-weight:800;color:var(--acc);z-index:9}
 #count.show{display:grid}
+#namedlg{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;padding:12px}
+#namedlg.show{display:flex}
+#namedlg .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;width:100%;max-width:520px;display:grid;gap:10px;margin-bottom:env(safe-area-inset-bottom)}
+#namedlg h2{margin:0}#namedlg .b{display:flex;gap:8px}#namedlg .b button{flex:1}
+#nd-ok{background:#3fd47a;color:#111;border:0}
 #putbox{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:8;background:#10331f;border:1px solid #3fd47a;color:var(--ink);border-radius:14px;padding:14px;display:none;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 #putbox.show{display:grid;gap:8px}#putbox a{color:#8ff0b4;word-break:break-all}
 #putbox .b{display:flex;gap:8px;flex-wrap:wrap}#putbox .b button{flex:1;min-width:80px}
@@ -65,7 +72,13 @@ th{color:var(--dim);font-weight:500}
 .verdict{font-size:26px;font-weight:800;margin:2px 0 6px}
 .kp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center;margin:10px 0}
 .kp div{background:#111317;border-radius:10px;padding:8px 4px}.kp span{display:block;font-size:12px;color:var(--dim)}.kp strong{font-size:19px;font-variant-numeric:tabular-nums}
-#smap{height:260px;margin-top:8px}#sbar{height:170px;margin-top:8px}
+#smap{height:300px;margin-top:8px}#sbar{height:170px;margin-top:8px}#sgrade{height:200px;margin-top:8px}
+#lmap{height:340px;margin-top:8px;border-radius:8px;background:#111317}
+.leaflet-container{font:13px system-ui,-apple-system,sans-serif}.leaflet-popup-content{color:#111}
+.lctl{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}.lctl select{min-height:40px;padding:4px 10px}
+.legend b{flex:none}
+#printarea{display:none}
+@media print{html,body{background:#fff!important;color:#111!important;padding:0!important}body>*{display:none!important}#printarea{display:block!important}#printarea img{break-inside:avoid}}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:700;color:#111}
 .ok{color:var(--y)}.warn{color:var(--acc)}.err{color:var(--bad)}
 </style>
@@ -148,6 +161,7 @@ th{color:var(--dim);font-weight:500}
   <h2>Road summary <span id="sname" style="font-weight:400;color:var(--dim)"></span></h2>
   <div class="verdict" id="sverd">–</div>
   <p class="note" id="stext" style="font-size:15px;color:var(--ink)"></p>
+  <div id="sbody">
   <div class="kp">
     <div><span>Measured</span><strong id="skm">–</strong></div>
     <div><span>Need grading</span><strong id="spoor">–</strong></div>
@@ -156,14 +170,46 @@ th{color:var(--dim);font-weight:500}
     <div><span>Avg speed</span><strong id="sspd">–</strong></div>
     <div><span>Normal level</span><strong id="sbase">–</strong></div>
   </div>
-  <canvas id="smap"></canvas>
-  <div class="legend"><span><b style="background:var(--y)"></b>Good</span><span><b style="background:var(--acc)"></b>Fair</span><span><b style="background:var(--bad)"></b>Poor</span><span><b style="background:#fff;border-radius:50%"></b>Hard bump</span><span>▲ start ■ end</span></div>
+  <div class="lctl"><label style="display:flex;gap:8px;align-items:center;color:var(--ink)">Colour the road by<select id="lmode"><option value="rating">Road condition</option><option value="grade">Grade</option><option value="speed">Speed</option></select></label></div>
+  <div id="lmap"></div>
+  <canvas id="smap" style="display:none"></canvas>
+  <div class="legend" id="llegend"></div>
+  <p class="note">Tap the road or a marker on the map for details. Use the layers button (top right of the map) to switch between satellite and street map, or hide markers.</p>
+
+  <h2 style="margin-top:14px">Vibration along the route</h2>
   <canvas id="sbar"></canvas>
   <p class="note">Vertical vibration (RMS) per segment. Dashed lines: Fair at 1.2× and Poor at 1.5× the normal level.</p>
-  <h2 style="margin-top:12px">Roughest spots</h2>
-  <div class="scroll"><table><thead><tr><th>Where</th><th>Rating</th><th>Vib (m/s²)</th><th>× normal</th><th>Bumps</th></tr></thead><tbody id="sworst"></tbody></table></div>
-  <div class="b" style="display:flex;gap:8px;margin-top:10px"><button id="sput" style="flex:1">Put save</button><button id="sshare" style="flex:1">Share summary</button><button id="sclose" style="flex:1">Close</button></div>
-  <p class="note">How it is rated: each segment is compared with this road's own normal level (the vibration of its smoothest quarter). Good under 1.2×, Fair 1.2–1.5×, Poor 1.5× or more or 3+ hard bumps (jolts over 6 m/s²) in one segment. The axis with the most vibration is taken as vertical, so lay or mount the phone flat. Compare runs made with the same vehicle and phone position.</p>
+
+  <div id="gsec">
+    <h2 style="margin-top:14px">Road grade</h2>
+    <p class="note" id="gtext" style="color:var(--ink);font-size:14px"></p>
+    <canvas id="sgrade"></canvas>
+    <p class="note">Top: elevation. Bottom: grade per 100 m, + is uphill in the driving direction. Dashed lines at ±10%. From phone GPS altitude, so treat it as about ±2–3%.</p>
+  </div>
+
+  <div id="tsec">
+    <h2 style="margin-top:14px">Tyre view</h2>
+    <div class="kp">
+      <div><span>Work speed (for TKPH)</span><strong id="twork">–</strong></div>
+      <div><span>Moving speed</span><strong id="tmov">–</strong></div>
+      <div><span>Max speed</span><strong id="tmax">–</strong></div>
+      <div><span>Stopped</span><strong id="tstop">–</strong></div>
+      <div><span>Hard corners</span><strong id="tcorn">–</strong></div>
+      <div><span>Hard braking / accel</span><strong id="tbrake">–</strong></div>
+    </div>
+    <div class="row">
+      <label>Mean tyre load (t)<input id="tload" type="number" inputmode="decimal" min="0" step="0.1" placeholder="e.g. 32"></label>
+      <div style="background:#111317;border-radius:10px;padding:8px 10px;text-align:center"><span style="display:block;font-size:12px;color:var(--dim)">Site TKPH (this trip)</span><strong id="ttkph" style="font-size:19px">–</strong></div>
+    </div>
+    <div class="scroll" style="margin-top:8px"><table><thead><tr><th>Event</th><th>Where</th><th>Force</th><th>km/h</th><th>Radius</th></tr></thead><tbody id="tevents"></tbody></table></div>
+    <p class="note">Hard corner: sideways force over 0.15 g (speed × turning rate from the gyroscope, confirmed by the GPS track); a small radius at speed scrubs and cuts tyres. Hard braking / acceleration: GPS speed changing faster than 0.15 g. Work speed = distance ÷ total time including stops; site TKPH = mean tyre load × work speed, for this trip only and without temperature correction.</p>
+  </div>
+
+  <h2 style="margin-top:14px">Roughest spots</h2>
+  <div class="scroll"><table><thead><tr><th>Where</th><th>Rating</th><th>Vib (m/s²)</th><th>× normal</th><th>Bumps</th><th>Grade</th></tr></thead><tbody id="sworst"></tbody></table></div>
+  </div>
+  <div class="b" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"><button id="sput">Put save</button><button id="spdf">PDF report</button><button id="sshare">Share summary</button><button id="sclose">Close</button></div>
+  <p class="note">How it is rated: each segment is compared with this road's own normal level (the vibration of its smoothest quarter). Good under 1.2×, Fair 1.2–1.5×, Poor 1.5× or more or 3+ hard bumps (jolts over 6 m/s²) in one segment. The axis with the most vibration is taken as vertical, so lay or mount the phone flat. PDF report: in the print screen, use Share > Save to Files to keep it as a PDF. Put save also stores the PDF in Google Drive.</p>
 </section>
 
 <section>
@@ -173,11 +219,21 @@ th{color:var(--dim);font-weight:500}
 </section>
 </main>
 <div id="count"></div>
+<div id="printarea"></div>
+<div id="namedlg" role="dialog" aria-modal="true" aria-labelledby="nd-title">
+  <form class="card" id="nd-form">
+    <h2 id="nd-title">Who is saving this?</h2>
+    <p class="note" style="margin:0">Your name is added to the file in Google Drive. This phone remembers it, so you only type it once.</p>
+    <label>Your name<input id="nd-by" autocomplete="name" placeholder="e.g. Fikri" required></label>
+    <label>Your email (optional, to get the link)<input id="nd-em" type="email" autocomplete="email" placeholder="name@gmail.com"></label>
+    <div class="b"><button type="button" id="nd-cancel">Cancel</button><button type="submit" id="nd-ok">Put save</button></div>
+  </form>
+</div>
 <div id="putbox" role="status">
   <strong id="puttitle">Saved to Google Drive</strong>
   <a id="putlink" href="#" target="_blank" rel="noopener"></a>
   <span id="putnote" class="note" style="margin:0"></span>
-  <div class="b"><button id="putopen">Open</button><button id="putshare">Share link</button><button id="putcopy">Copy</button><button id="putclose">Close</button></div>
+  <div class="b"><button id="putpdf" hidden>Open PDF</button><button id="putopen">Open CSV</button><button id="putshare">Share link</button><button id="putcopy">Copy</button><button id="putclose">Close</button></div>
 </div>
 
 <script>
@@ -217,7 +273,7 @@ const DB = {
 };
 
 // ---------- settings memory ----------
-const keep = ['delay', 'dur', 'unit', 'mode', 'eq', 'pt', 'nt', 'gpson', 'by', 'em'];
+const keep = ['delay', 'dur', 'unit', 'mode', 'eq', 'pt', 'nt', 'gpson', 'by', 'em', 'tload'];
 try { const s = JSON.parse(localStorage.getItem('accelrec.set') || '{}'); keep.forEach(k => { if (s[k] != null) { if ($(k).type === 'checkbox') $(k).checked = !!s[k]; else $(k).value = s[k]; } }); } catch (e) {}
 const saveSet = () => { try { const s = {}; keep.forEach(k => s[k] = $(k).type === 'checkbox' ? $(k).checked : $(k).value); localStorage.setItem('accelrec.set', JSON.stringify(s)); } catch (e) {} };
 keep.forEach(k => $(k).addEventListener('change', saveSet));
@@ -322,7 +378,7 @@ function onFix(p) {
   $('gpos').textContent = f.lat.toFixed(6) + ', ' + f.lon.toFixed(6);
   if (rec && rec.live && rec.t0 != null) {
     const g = rec.g; g.t.push(+(now - rec.t0).toFixed(1)); g.lat.push(f.lat); g.lon.push(f.lon);
-    g.acc.push(f.acc); g.alt.push(f.alt); g.spd.push(f.spd); g.ts.push(p.timestamp);
+    g.acc.push(f.acc); g.alt.push(f.alt); g.spd.push(f.spd); g.ts.push(p.timestamp); (g.altAcc = g.altAcc || []).push(c.altitudeAccuracy ?? null);
   }
 }
 
@@ -461,7 +517,7 @@ async function load() {
   $('list').innerHTML = sessions.length ? sessions.map(s => `
     <div class="s">
       <div class="t">${esc(s.eq || 'No unit ID')}${s.pt ? ' · ' + esc(s.pt) : ''}${s.demo ? ' (demo)' : ''}</div>
-      <div class="d">${esc(new Date(s.id).toLocaleString())} · ${s.dur.toFixed(1)} s · ${s.hz.toFixed(0)} Hz · ${s.d.t.length} samples · RMS |a| ${fmt(rmsMag(s.d) * conv())} ${uname()}${s.drive && /^https:\/\//.test(s.drive.url) ? `<br>Put saved: <a href="${esc(s.drive.url)}" target="_blank" rel="noopener">open in Drive</a>` : ''}<br>GPS: ${s.g && s.g.t.length ? s.g.t.length + ' fixes · ' + gpsKm(s.g).toFixed(2) + ' km' : (s.gps ? 'no fix received' : 'off')}${s.nt ? '<br>' + esc(s.nt) : ''}</div>
+      <div class="d">${esc(new Date(s.id).toLocaleString())} · ${s.dur.toFixed(1)} s · ${s.hz.toFixed(0)} Hz · ${s.d.t.length} samples · RMS |a| ${fmt(rmsMag(s.d) * conv())} ${uname()}${s.drive && /^https:\/\//.test(s.drive.url) ? `<br>Put saved: <a href="${esc(s.drive.url)}" target="_blank" rel="noopener">CSV</a>${s.drive.pdf && /^https:\/\//.test(s.drive.pdf) ? ` · <a href="${esc(s.drive.pdf)}" target="_blank" rel="noopener">PDF report</a>` : ''}` : ''}<br>GPS: ${s.g && s.g.t.length ? s.g.t.length + ' fixes · ' + gpsKm(s.g).toFixed(2) + ' km' : (s.gps ? 'no fix received' : 'off')}${s.nt ? '<br>' + esc(s.nt) : ''}</div>
       <div class="b"><button data-a="share" data-id="${s.id}">Share CSV</button><button data-a="put" data-id="${s.id}">${s.drive ? 'Put save again' : 'Put save'}</button><button data-a="sum" data-id="${s.id}">Summary</button><button data-a="dl" data-id="${s.id}">Download</button>${s.g && s.g.t.length ? `<button data-a="gpx" data-id="${s.id}">GPX</button>` : ''}<button data-a="del" data-id="${s.id}">Delete</button></div>
     </div>`).join('') : '<p class="note">No recordings yet. Place the phone flat on the component, set a start delay, and tap Start.</p>';
 }
@@ -501,6 +557,15 @@ function biquad(x, fs, fc, type) {
 function band(v, fs) { let o = biquad(v, fs, 0.5, 'hp'); if (fs > 45) o = biquad(o, fs, 20, 'lp'); return o; }
 const rateOf = (v, bumps, base) => (v >= 1.5 * base || bumps >= 3) ? 'Poor' : v >= 1.2 * base ? 'Fair' : 'Good';
 const RCOL = { Good: '#3fd47a', Fair: '#ffc400', Poor: '#ff5a4f' };
+// Limits used in the summary (change here if your site uses others)
+const BUMP_LIM = 6;          // m/s², vertical jolt counted as a hard bump
+const LAT_LIM = 1.5;         // m/s² (~0.15 g) sideways force in a corner
+const LON_LIM = 1.5;         // m/s² (~0.15 g) hard braking / acceleration
+const GRADE_WARN = 8, GRADE_STEEP = 10;   // % road grade
+const GCOL = (g) => g == null ? '#7c8491' : Math.abs(g) >= GRADE_STEEP ? '#ff5a4f' : Math.abs(g) >= GRADE_WARN ? '#ffc400' : '#3fd47a';
+const SCOL = (v) => v == null ? '#7c8491' : v < 15 ? '#4aa3ff' : v < 30 ? '#3fd47a' : v < 40 ? '#ffc400' : '#ff5a4f';
+const EVCOL = { corner: '#c58bff', brake: '#ff8c42', accel: '#4aa3ff' };
+const EVNAME = { corner: 'Hard corner', brake: 'Hard braking', accel: 'Hard acceleration' };
 
 function analyze(s) {
   const d = s.d, n = d.t.length, fs = s.hz;
@@ -509,144 +574,399 @@ function analyze(s) {
   const varr = ax.map((a) => a.reduce((m, v) => m + v * v, 0));
   const vi = varr.indexOf(Math.max(...varr)), v = ax[vi];
   const g = s.g && s.g.t.length >= 2 ? s.g : null;
-  const pos = new Float64Array(n);           // metres (GPS) or seconds (no GPS) along the trip
-  let lat = null, lon = null, cum = null;
+  const pos = new Float64Array(n), spdS = new Float64Array(n);
+  let lat = null, lon = null, cum = null, fixSpd = null;
   if (g) {
-    cum = [0]; for (let i = 1; i < g.t.length; i++) cum.push(cum[i - 1] + (g.acc[i] < 30 && g.acc[i - 1] < 30 ? hav({ lat: g.lat[i - 1], lon: g.lon[i - 1] }, { lat: g.lat[i], lon: g.lon[i] }) : 0));
+    const m = g.t.length;
+    cum = [0]; for (let i = 1; i < m; i++) cum.push(cum[i - 1] + (g.acc[i] < 30 && g.acc[i - 1] < 30 ? hav({ lat: g.lat[i - 1], lon: g.lon[i - 1] }, { lat: g.lat[i], lon: g.lon[i] }) : 0));
+    // speed at each fix (m/s): the phone's own reading, else from the distance between fixes; smoothed over 3 fixes
+    const raw = g.t.map((t, i) => { const sp = g.spd[i]; if (sp != null && sp >= 0 && isFinite(sp)) return sp;
+      const a = Math.max(0, i - 1), b = Math.min(m - 1, i + 1), dt = (g.t[b] - g.t[a]) / 1000; return dt > 0 ? (cum[b] - cum[a]) / dt : 0; });
+    fixSpd = raw.map((_, i) => { let s2 = 0, c = 0; for (let j = Math.max(0, i - 1); j <= Math.min(m - 1, i + 1); j++) { s2 += raw[j]; c++; } return s2 / c; });
     lat = new Float64Array(n); lon = new Float64Array(n);
     let j = 0;
     for (let i = 0; i < n; i++) {
-      const t = d.t[i]; while (j < g.t.length - 2 && g.t[j + 1] <= t) j++;
+      const t = d.t[i]; while (j < m - 2 && g.t[j + 1] <= t) j++;
       const k = Math.max(0, Math.min(1, (t - g.t[j]) / ((g.t[j + 1] - g.t[j]) || 1)));
       pos[i] = cum[j] + (cum[j + 1] - cum[j]) * k; lat[i] = g.lat[j] + (g.lat[j + 1] - g.lat[j]) * k; lon[i] = g.lon[j] + (g.lon[j + 1] - g.lon[j]) * k;
+      spdS[i] = fixSpd[j] + (fixSpd[j + 1] - fixSpd[j]) * k;
     }
-  } else for (let i = 0; i < n; i++) pos[i] = d.t[i] / 1000;
+  }
   const useGps = !!g && cum[cum.length - 1] >= 200;
   if (!useGps) for (let i = 0; i < n; i++) pos[i] = d.t[i] / 1000;
   const SEG = useGps ? 100 : 10;               // 100 m, or 10 s without GPS
+  const segOf = (i) => Math.floor(pos[i] / SEG);
+
+  // hard bumps
   const bumps = []; let lastB = -1e9;
-  for (let i = 0; i < n; i++) if (Math.abs(v[i]) > 6 && d.t[i] - lastB > 500) { bumps.push(i); lastB = d.t[i]; }
+  for (let i = 0; i < n; i++) if (Math.abs(v[i]) > BUMP_LIM && d.t[i] - lastB > 500) { bumps.push(i); lastB = d.t[i]; }
+
+  // sideways force in corners = speed × turning rate (gyro around the vertical axis)
+  const events = [];
+  let latA = null;
+  if (useGps) {
+    const rot = [d.rb, d.rg, d.ra][vi].map((r) => (r == null || !isFinite(r)) ? 0 : +r);
+    const yaw = biquad(rot, fs, 1, 'lp');
+    latA = new Float64Array(n);
+    for (let i = 0; i < n; i++) latA[i] = spdS[i] * yaw[i] * Math.PI / 180;
+    // GPS turning rate (heading change) at each fix, to confirm gyro corners are real turns, not the phone moving
+    const m0 = g.t.length, hdg = [], gLat = new Float64Array(m0);
+    for (let k = 0; k < m0; k++) { const a = Math.max(0, k - 1), c2 = Math.min(m0 - 1, k + 1);
+      hdg.push(Math.atan2((g.lon[c2] - g.lon[a]) * Math.cos(g.lat[k] * Math.PI / 180), g.lat[c2] - g.lat[a])); }
+    for (let k = 1; k < m0 - 1; k++) { let dh = hdg[k + 1] - hdg[k - 1]; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI;
+      const dt = (g.t[k + 1] - g.t[k - 1]) / 1000; gLat[k] = dt > 0 && fixSpd[k] > 2 ? Math.abs(fixSpd[k] * dh / dt) : 0; }
+    const gpsLatAt = (t) => { let best = 0; for (let k = 0; k < m0; k++) if (Math.abs(g.t[k] - t) <= 3000) best = Math.max(best, gLat[k]); return best; };
+    let i = 0, lastE = -1e9;
+    while (i < n) {
+      if (Math.abs(latA[i]) > LAT_LIM && spdS[i] > 5 / 3.6) {
+        let pk = i; while (i < n && Math.abs(latA[i]) > LAT_LIM * 0.7) { if (Math.abs(latA[i]) > Math.abs(latA[pk])) pk = i; i++; }
+        const gl = gpsLatAt(d.t[pk]);
+        if (d.t[pk] - lastE > 3000 && gl > LAT_LIM * 0.5) { const a = Math.min(Math.abs(latA[pk]), Math.max(gl, LAT_LIM)), sp = spdS[pk];
+          events.push({ type: 'corner', i: pk, val: a, spd: sp * 3.6, radius: sp * sp / a, la: lat[pk], lo: lon[pk], pos: pos[pk], t: d.t[pk] }); lastE = d.t[pk]; }
+      } else i++;
+    }
+    // hard braking / acceleration from the change in GPS speed
+    const m = g.t.length; let lastL = -1e9;
+    for (let k = 1; k < m - 1; k++) {
+      const dt = (g.t[k + 1] - g.t[k - 1]) / 1000; if (dt <= 0 || dt > 6) continue;
+      const a = (fixSpd[k + 1] - fixSpd[k - 1]) / dt;
+      if (Math.abs(a) > LON_LIM && g.acc[k] < 30 && g.t[k] - lastL > 5000) {
+        events.push({ type: a < 0 ? 'brake' : 'accel', i: -1, val: Math.abs(a), spd: fixSpd[k] * 3.6, la: g.lat[k], lo: g.lon[k], pos: cum[k], t: g.t[k] }); lastL = g.t[k];
+      }
+    }
+    events.sort((a, b) => a.t - b.t);
+  }
+
+  // segments
   const segs = new Map();
   for (let i = 0; i < n; i++) {
-    const k = Math.floor(pos[i] / SEG); let o = segs.get(k);
-    if (!o) { o = { k, s2: 0, c: 0, p0: pos[i], p1: pos[i], t0: d.t[i], t1: d.t[i], bumps: 0, la: 0, lo: 0 }; segs.set(k, o); }
-    o.s2 += v[i] * v[i]; o.c++; o.p1 = pos[i]; o.t1 = d.t[i]; if (lat) { o.la += lat[i]; o.lo += lon[i]; }
+    const k = segOf(i); let o = segs.get(k);
+    if (!o) { o = { k, s2: 0, c: 0, p0: pos[i], p1: pos[i], t0: d.t[i], t1: d.t[i], bumps: 0, latMax: 0 }; segs.set(k, o); }
+    o.s2 += v[i] * v[i]; o.c++; o.p1 = pos[i]; o.t1 = d.t[i];
+    if (latA && Math.abs(latA[i]) > o.latMax) o.latMax = Math.abs(latA[i]);
   }
-  bumps.forEach((i) => { const o = segs.get(Math.floor(pos[i] / SEG)); if (o) o.bumps++; });
-  let rows = [...segs.values()].filter((o) => o.p1 - o.p0 >= SEG / 2).map((o) => ({
-    ...o, rms: Math.sqrt(o.s2 / o.c), spd: useGps ? (o.p1 - o.p0) / ((o.t1 - o.t0) / 1000) * 3.6 : null,
+  bumps.forEach((i) => { const o = segs.get(segOf(i)); if (o) o.bumps++; });
+  const rows = [...segs.values()].filter((o) => o.p1 - o.p0 >= SEG / 2).map((o) => ({
+    ...o, rms: Math.sqrt(o.s2 / o.c), spd: useGps ? (o.p1 - o.p0) / ((o.t1 - o.t0) / 1000) * 3.6 : null, grade: null,
     where: useGps ? (o.k * SEG / 1000).toFixed(1) + '–' + ((o.k + 1) * SEG / 1000).toFixed(1) + ' km' : mmss(o.k * SEG) + '–' + mmss((o.k + 1) * SEG),
   }));
   if (!rows.length) return { err: 'Not enough moving data for a road summary.' };
   const sorted = rows.map((r) => r.rms).sort((a, b) => a - b);
   const base = sorted[Math.floor((sorted.length - 1) * 0.25)];
   rows.forEach((r) => { r.x = r.rms / base; r.rating = rateOf(r.rms, r.bumps, base); });
+  const rowByK = new Map(rows.map((r) => [r.k, r]));
+  events.forEach((e) => { e.where = useGps ? (e.pos / 1000).toFixed(2) + ' km' : ''; });
+
+  // road grade from GPS altitude, smoothed over distance
+  const grade = { ok: false, prof: [] };
+  if (useGps) {
+    const pts = [];
+    for (let i = 0; i < g.t.length; i++) {
+      const al = g.alt[i], aa = g.altAcc ? g.altAcc[i] : null;
+      if (al == null || !isFinite(al) || g.acc[i] >= 30 || (aa != null && aa > 25)) continue;
+      pts.push({ d: cum[i], alt: +al });
+    }
+    if (pts.length >= 10 && pts[pts.length - 1].d - pts[0].d >= 200) {
+      const W = 40;   // ± m
+      let a = 0, b = 0, sum = 0;
+      const sm = pts.map((p) => { while (pts[b] && pts[b].d <= p.d + W) { sum += pts[b].alt; b++; } while (pts[a].d < p.d - W) { sum -= pts[a].alt; a++; } return { d: p.d, alt: sum / (b - a) }; });
+      grade.prof = sm;
+      rows.forEach((r) => {
+        const lo = r.k * SEG - 50, hi = (r.k + 1) * SEG + 50; let n2 = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+        sm.forEach((p) => { if (p.d >= lo && p.d <= hi) { n2++; sx += p.d; sy += p.alt; sxx += p.d * p.d; sxy += p.d * p.alt; } });
+        const den = n2 * sxx - sx * sx;
+        if (n2 >= 4 && den > 0) r.grade = (n2 * sxy - sx * sy) / den * 100;
+      });
+      const gr = rows.filter((r) => r.grade != null);
+      if (gr.length) {
+        grade.ok = true;
+        grade.maxUp = Math.max(0, ...gr.map((r) => r.grade)); grade.maxDown = Math.min(0, ...gr.map((r) => r.grade));
+        grade.nSteep = gr.filter((r) => Math.abs(r.grade) >= GRADE_STEEP).length; grade.nWarn = gr.filter((r) => Math.abs(r.grade) >= GRADE_WARN && Math.abs(r.grade) < GRADE_STEEP).length;
+        let up = 0, dn = 0; for (let i = 1; i < sm.length; i++) { const dz = sm[i].alt - sm[i - 1].alt; if (dz > 0) up += dz; else dn -= dz; }
+        grade.climb = up; grade.desc = dn; grade.net = sm[sm.length - 1].alt - sm[0].alt;
+      }
+    }
+  }
+
   const nP = rows.filter((r) => r.rating === 'Poor').length, nF = rows.filter((r) => r.rating !== 'Good').length;
   const overall = nP / rows.length > 0.2 ? 'Poor' : nF / rows.length > 0.3 ? 'Fair' : 'Good';
   const totalKm = useGps ? cum[cum.length - 1] / 1000 : null, dur = d.t[n - 1] / 1000;
-  return { useGps, SEG, rows, base, nP, nF, overall, bumps: bumps.map((i) => ({ la: lat ? lat[i] : null, lo: lon ? lon[i] : null, pos: pos[i] })),
-    km: totalKm, dur, spd: useGps ? totalKm / (dur / 3600) : null, axis: 'XYZ'[vi], lat, lon, pos, g };
+  const tyre = { corners: events.filter((e) => e.type === 'corner'), brakes: events.filter((e) => e.type === 'brake'), accels: events.filter((e) => e.type === 'accel') };
+  if (useGps) {
+    let stop = 0; for (let k = 1; k < g.t.length; k++) if (fixSpd[k] * 3.6 < 3) stop += (g.t[k] - g.t[k - 1]) / 1000;
+    tyre.stopS = stop; tyre.maxSpd = Math.max(...fixSpd) * 3.6;
+    tyre.workSpd = totalKm / (dur / 3600); tyre.movSpd = dur - stop > 0 ? totalKm / ((dur - stop) / 3600) : null;
+  }
+  return { useGps, SEG, rows, rowByK, base, nP, nF, overall, bumps: bumps.map((i) => ({ la: lat ? lat[i] : null, lo: lon ? lon[i] : null, pos: pos[i], val: Math.abs(v[i]) })),
+    km: totalKm, dur, spd: useGps ? totalKm / (dur / 3600) : null, axis: 'XYZ'[vi], lat, lon, pos, g, events, tyre, grade };
 }
 const SEV = { Poor: 2, Fair: 1, Good: 0 };
 const sevSort = (rows) => rows.slice().sort((a, b) => SEV[b.rating] - SEV[a.rating] || b.x - a.x);
 const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const VERDICT = { Good: 'Good: normal mining road', Fair: 'Fair: acceptable, some rough stretches', Poor: 'Poor: needs grading' };
+const f1 = (v) => v == null || !isFinite(v) ? '–' : v.toFixed(1);
+const sg = (v) => v == null ? '–' : (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+
+function sumSentence(A) {
+  const worst = sevSort(A.rows), pct = Math.round(A.nF / A.rows.length * 100);
+  return A.nP ? `${A.nP} spot${A.nP > 1 ? 's need' : ' needs'} grading, worst at ${worst[0].where} (${worst[0].x.toFixed(1)}× normal, ${worst[0].bumps} bumps). ${pct}% of the road is rougher than normal.`
+    : `No spot needs grading. ${pct}% of the road is rougher than normal; roughest at ${worst[0].where}.`;
+}
+function tkph(A) { const L = parseFloat($('tload').value); return A.tyre.workSpd && L > 0 ? L * A.tyre.workSpd : null; }
 
 let sumCur = null;
 function showSummary(s) {
   const A = analyze(s); sumCur = { s, A };
   $('sum').classList.add('show');
   $('sname').textContent = '· ' + (s.eq || 'No unit ID') + ' · ' + new Date(s.id).toLocaleString();
-  if (A.err) { $('sverd').textContent = '–'; $('stext').textContent = A.err; ['smap', 'sbar'].forEach((k) => $(k).style.display = 'none'); $('sworst').innerHTML = ''; return; }
-  $('smap').style.display = A.useGps ? 'block' : 'none'; $('sbar').style.display = 'block';
-  const word = { Good: 'Good: normal mining road', Fair: 'Fair: acceptable, some rough stretches', Poor: 'Poor: needs grading' }[A.overall];
-  $('sverd').textContent = word; $('sverd').style.color = RCOL[A.overall];
-  const worst = sevSort(A.rows);
-  const unit = A.useGps ? 'segments of 100 m' : 'windows of 10 s (no GPS)';
-  $('stext').textContent = A.nP ? `${A.nP} spot${A.nP > 1 ? 's need' : ' needs'} grading, worst at ${worst[0].where} (${worst[0].x.toFixed(1)}× normal, ${worst[0].bumps} bumps). ${Math.round(A.nF / A.rows.length * 100)}% of the road is rougher than normal.`
-    : `No spot needs grading. ${Math.round(A.nF / A.rows.length * 100)}% of the road is rougher than normal; roughest at ${worst[0].where}.`;
+  const parts = ['sbody'];
+  if (A.err) { $('sverd').textContent = '–'; $('stext').textContent = A.err; parts.forEach((k) => $(k).hidden = true); return; }
+  parts.forEach((k) => $(k).hidden = false);
+  $('sverd').textContent = VERDICT[A.overall]; $('sverd').style.color = RCOL[A.overall];
+  $('stext').textContent = sumSentence(A);
   $('skm').textContent = A.useGps ? A.km.toFixed(2) + ' km' : mmss(A.dur);
   $('spoor').textContent = A.nP; $('sfair').textContent = Math.round(A.nF / A.rows.length * 100) + '%';
   $('sbump').textContent = A.bumps.length; $('sspd').textContent = A.useGps ? A.spd.toFixed(0) + ' km/h' : '–';
   $('sbase').textContent = A.base.toFixed(2) + ' m/s²';
-  $('sworst').innerHTML = worst.slice(0, 8).map((r) => `<tr><td>${r.where}</td><td><span class="tag" style="background:${RCOL[r.rating]}">${r.rating}</span></td><td>${r.rms.toFixed(2)}</td><td>${r.x.toFixed(2)}×</td><td>${r.bumps}</td></tr>`).join('');
+  // grade
+  $('gsec').hidden = !A.useGps;
+  if (A.grade.ok) {
+    $('gtext').textContent = `Steepest uphill ${sg(A.grade.maxUp)}, steepest downhill ${sg(A.grade.maxDown)}. ${A.grade.nSteep} segment(s) at ${GRADE_STEEP}% or more, ${A.grade.nWarn} at ${GRADE_WARN}–${GRADE_STEEP}%. Climb ${A.grade.climb.toFixed(0)} m, descent ${A.grade.desc.toFixed(0)} m.`;
+  } else $('gtext').textContent = A.useGps ? 'Road grade is not available: the phone gave no usable GPS altitude for this recording.' : '';
+  // tyre
+  $('tsec').hidden = !A.useGps;
+  if (A.useGps) {
+    const T = A.tyre;
+    $('twork').textContent = f1(T.workSpd) + ' km/h'; $('tmov').textContent = f1(T.movSpd) + ' km/h'; $('tmax').textContent = f1(T.maxSpd) + ' km/h';
+    $('tstop').textContent = mmss(T.stopS); $('tcorn').textContent = T.corners.length; $('tbrake').textContent = T.brakes.length + ' / ' + T.accels.length;
+    updTkph();
+    const ev = A.events.slice().sort((a, b) => b.val - a.val).slice(0, 12);
+    $('tevents').innerHTML = ev.length ? ev.map((e) => `<tr><td><span class="tag" style="background:${EVCOL[e.type]}">${EVNAME[e.type]}</span></td><td>${e.where}</td><td>${(e.val / G).toFixed(2)} g</td><td>${e.spd.toFixed(0)}</td><td>${e.type === 'corner' ? e.radius.toFixed(0) + ' m' : '–'}</td></tr>`).join('')
+      : '<tr><td colspan="5" style="text-align:left">No hard corners, braking or acceleration found.</td></tr>';
+  }
+  const worst = sevSort(A.rows);
+  $('sworst').innerHTML = worst.slice(0, 8).map((r) => `<tr><td>${r.where}</td><td><span class="tag" style="background:${RCOL[r.rating]}">${r.rating}</span></td><td>${r.rms.toFixed(2)}</td><td>${r.x.toFixed(2)}×</td><td>${r.bumps}</td><td>${sg(r.grade)}</td></tr>`).join('');
   drawSum();
   $('sum').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
-function drawSum() {
-  if (!sumCur || sumCur.A.err) return;
-  const A = sumCur.A;
-  if (A.useGps) {
-    const [g, w, h] = fit($('smap')); g.clearRect(0, 0, w, h);
-    const n = A.lat.length, c = Math.cos(A.lat[0] * Math.PI / 180);
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (let i = 0; i < n; i += 5) { const X = A.lon[i] * c, Y = -A.lat[i]; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
-    const pad = 14, k = Math.min((w - 2 * pad) / ((x1 - x0) || 1e-9), (h - 2 * pad) / ((y1 - y0) || 1e-9));
-    const ox = (w - k * (x1 - x0)) / 2, oy = (h - k * (y1 - y0)) / 2;
-    const P = (la, lo) => [ox + (lo * c - x0) * k, oy + (-la - y0) * k];
-    const rate = new Map(A.rows.map((r) => [r.k, r.rating]));
-    g.lineWidth = 5; g.lineCap = 'round';
-    for (let i = 5; i < n; i += 5) {
-      const [ax, ay] = P(A.lat[i - 5], A.lon[i - 5]), [bx, by] = P(A.lat[i], A.lon[i]);
-      g.strokeStyle = RCOL[rate.get(Math.floor(A.pos[i] / A.SEG))] || '#555'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
-    }
-    g.fillStyle = '#fff'; A.bumps.forEach((b) => { const [x, y] = P(b.la, b.lo); g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); });
-    const [sx, sy] = P(A.lat[0], A.lon[0]), [ex, ey] = P(A.lat[n - 1], A.lon[n - 1]);
-    g.fillStyle = '#4aa3ff'; g.beginPath(); g.moveTo(sx, sy - 8); g.lineTo(sx - 7, sy + 5); g.lineTo(sx + 7, sy + 5); g.fill();
-    g.fillRect(ex - 6, ey - 6, 12, 12);
+function updTkph() {
+  if (!sumCur || sumCur.A.err || !sumCur.A.useGps) return;
+  const v = tkph(sumCur.A); $('ttkph').textContent = v == null ? 'enter load' : v.toFixed(0);
+}
+
+// ---------- charts (drawn for the screen and, in light colours, for the PDF) ----------
+const TH_DARK = { fg: '#f2f3f5', dim: '#7c8491', grid: '#2a2e36', none: '#555', bump: '#ffffff', ring: '#15171b' };
+const TH_LIGHT = { fg: '#111111', dim: '#555555', grid: '#dddddd', none: '#bbbbbb', bump: '#111111', ring: '#ffffff' };
+function offCanvas(w, h) { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const g = c.getContext('2d'); g.scale(2, 2); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); return [c, g]; }
+function colorBy(mode, r) { return !r ? '#7c8491' : mode === 'grade' ? GCOL(r.grade) : mode === 'speed' ? SCOL(r.spd) : RCOL[r.rating]; }
+
+function drawMapTo(g, w, h, A, T, mode) {
+  const n = A.lat.length, c = Math.cos(A.lat[0] * Math.PI / 180);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < n; i += 5) { const X = A.lon[i] * c, Y = -A.lat[i]; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
+  const pad = 16, k = Math.min((w - 2 * pad) / ((x1 - x0) || 1e-9), (h - 2 * pad) / ((y1 - y0) || 1e-9));
+  const ox = (w - k * (x1 - x0)) / 2, oy = (h - k * (y1 - y0)) / 2;
+  const P = (la, lo) => [ox + (lo * c - x0) * k, oy + (-la - y0) * k];
+  g.lineWidth = 5; g.lineCap = 'round';
+  for (let i = 5; i < n; i += 5) {
+    const [ax, ay] = P(A.lat[i - 5], A.lon[i - 5]), [bx, by] = P(A.lat[i], A.lon[i]);
+    g.strokeStyle = colorBy(mode, A.rowByK.get(Math.floor(A.pos[i] / A.SEG))); g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
   }
-  const [g, w, h] = fit($('sbar')); g.clearRect(0, 0, w, h);
+  A.bumps.forEach((b) => { const [x, y] = P(b.la, b.lo); g.fillStyle = T.bump; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); });
+  A.events.forEach((e) => { const [x, y] = P(e.la, e.lo); g.fillStyle = EVCOL[e.type]; g.strokeStyle = T.ring; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x - 5, y + 4); g.lineTo(x + 5, y + 4); g.closePath(); g.fill(); g.stroke(); });
+  const [sx, sy] = P(A.lat[0], A.lon[0]), [ex, ey] = P(A.lat[n - 1], A.lon[n - 1]);
+  g.fillStyle = '#4aa3ff'; g.beginPath(); g.arc(sx, sy, 7, 0, 7); g.fill(); g.fillStyle = T.fg; g.font = 'bold 12px system-ui'; g.fillText('Start', sx + 9, sy + 4);
+  g.fillStyle = '#4aa3ff'; g.fillRect(ex - 6, ey - 6, 12, 12); g.fillStyle = T.fg; g.fillText('End', ex + 9, ey + 4);
+  // scale bar
+  const m = Math.pow(10, Math.floor(Math.log10((w / 4) * 111320 / k)));
+  const px = m / 111320 * k; g.strokeStyle = T.fg; g.lineWidth = 2; g.beginPath(); g.moveTo(10, h - 12); g.lineTo(10 + px, h - 12); g.stroke();
+  g.fillStyle = T.fg; g.font = '11px system-ui'; g.fillText(m >= 1000 ? m / 1000 + ' km' : m + ' m', 14 + px, h - 8);
+}
+function drawVibTo(g, w, h, A, T) {
   const rows = A.rows, mx = Math.max(1.6 * A.base, ...rows.map((r) => r.rms)) * 1.08, L = 34, B = h - 18, bw = (w - L) / rows.length;
-  g.fillStyle = '#7c8491'; g.font = '11px system-ui';
+  g.fillStyle = T.dim; g.font = '11px system-ui';
   [0, mx / 2, mx].forEach((v) => g.fillText(v.toFixed(1), 2, B - v / mx * (B - 6) + 4));
   rows.forEach((r, i) => { const bh = r.rms / mx * (B - 6); g.fillStyle = RCOL[r.rating]; g.fillRect(L + i * bw, B - bh, Math.max(1, bw - 1), bh); });
-  g.setLineDash([4, 3]); g.strokeStyle = '#9aa1ad'; g.lineWidth = 1;
+  g.setLineDash([4, 3]); g.strokeStyle = T.dim; g.lineWidth = 1;
   [1.2, 1.5].forEach((m) => { const y = B - m * A.base / mx * (B - 6); g.beginPath(); g.moveTo(L, y); g.lineTo(w, y); g.stroke(); });
-  g.setLineDash([]); g.fillStyle = '#7c8491';
+  g.setLineDash([]); g.fillStyle = T.dim;
   g.fillText(rows[0].where.split('–')[0], L, h - 4);
   const end = rows[rows.length - 1].where.split('–')[1], ew = g.measureText(end).width; g.fillText(end, w - ew - 2, h - 4);
 }
-$('sclose').addEventListener('click', () => $('sum').classList.remove('show'));
-function summaryText(s, A) {
-  const worst = sevSort(A.rows).slice(0, 5), pct = Math.round(A.nF / A.rows.length * 100);
-  const verdict = { Good: 'Good: normal mining road', Fair: 'Fair: acceptable, some rough stretches', Poor: 'Poor: needs grading' }[A.overall];
-  return [`Road summary · ${s.eq || 'No unit ID'} · ${new Date(s.id).toLocaleString()}`, verdict,
-    `${A.nP} spot(s) need grading. ${pct}% of the road is rougher than normal.`,
-    `Measured: ${A.useGps ? A.km.toFixed(2) + ' km' : mmss(A.dur)} · Avg speed: ${A.useGps ? A.spd.toFixed(0) + ' km/h' : '–'} · Hard bumps: ${A.bumps.length}`,
-    'Roughest spots:', ...worst.map((r) => `- ${r.where}: ${r.rating}, ${r.x.toFixed(2)}× normal, ${r.bumps} bumps`)].join('\n');
+function drawGradeTo(g, w, h, A, T) {
+  const P = A.grade.prof, rows = A.rows.filter((r) => r.grade != null);
+  if (!A.grade.ok) { g.fillStyle = T.dim; g.font = '13px system-ui'; g.fillText('No usable GPS altitude in this recording.', 10, 24); return; }
+  const L = 40, R = w - 6, H1 = h * 0.55, top2 = H1 + 14, B = h - 18;
+  const d0 = P[0].d, d1 = P[P.length - 1].d, X = (dd) => L + (dd - d0) / ((d1 - d0) || 1) * (R - L);
+  let a0 = Math.min(...P.map((p) => p.alt)), a1 = Math.max(...P.map((p) => p.alt)); if (a1 - a0 < 10) { const mid = (a0 + a1) / 2; a0 = mid - 5; a1 = mid + 5; }
+  const Y = (a) => 6 + (1 - (a - a0) / (a1 - a0)) * (H1 - 12);
+  g.font = '11px system-ui'; g.fillStyle = T.dim; g.fillText(a1.toFixed(0) + ' m', 2, Y(a1) + 4); g.fillText(a0.toFixed(0) + ' m', 2, Y(a0) + 4);
+  g.strokeStyle = T.fg; g.lineWidth = 2; g.beginPath(); P.forEach((p, i) => i ? g.lineTo(X(p.d), Y(p.alt)) : g.moveTo(X(p.d), Y(p.alt))); g.stroke();
+  // grade bars
+  const gm = Math.max(GRADE_STEEP + 2, ...rows.map((r) => Math.abs(r.grade))), mid = (top2 + B) / 2, sc = (B - top2) / 2 / gm;
+  g.strokeStyle = T.grid; g.lineWidth = 1; g.beginPath(); g.moveTo(L, mid); g.lineTo(R, mid); g.stroke();
+  g.setLineDash([4, 3]); g.strokeStyle = T.dim; [GRADE_STEEP, -GRADE_STEEP].forEach((v) => { g.beginPath(); g.moveTo(L, mid - v * sc); g.lineTo(R, mid - v * sc); g.stroke(); }); g.setLineDash([]);
+  g.fillStyle = T.dim; g.fillText('+' + GRADE_STEEP + '%', 2, mid - GRADE_STEEP * sc + 4); g.fillText('-' + GRADE_STEEP + '%', 2, mid + GRADE_STEEP * sc + 4);
+  rows.forEach((r) => { const x = X(r.k * A.SEG), x2 = X((r.k + 1) * A.SEG); g.fillStyle = GCOL(r.grade); const y = mid - r.grade * sc; g.fillRect(x, Math.min(y, mid), Math.max(1, x2 - x - 1), Math.abs(y - mid)); });
+  g.fillStyle = T.dim; g.fillText((d0 / 1000).toFixed(1) + ' km', L, h - 4); const e = (d1 / 1000).toFixed(1) + ' km', ew = g.measureText(e).width; g.fillText(e, R - ew, h - 4);
 }
+
+function drawSum() {
+  if (!sumCur || sumCur.A.err) return;
+  const A = sumCur.A, mode = $('lmode').value;
+  setLegend(mode);
+  if (A.useGps) {
+    drawLeaflet(A);
+    if (!lmap) { const [g, w, h] = fit($('smap')); g.clearRect(0, 0, w, h); drawMapTo(g, w, h, A, TH_DARK, mode); }
+  }
+  { const [g, w, h] = fit($('sbar')); g.clearRect(0, 0, w, h); drawVibTo(g, w, h, A, TH_DARK); }
+  if (A.useGps) { const [g, w, h] = fit($('sgrade')); g.clearRect(0, 0, w, h); drawGradeTo(g, w, h, A, TH_DARK); }
+}
+function setLegend(mode) {
+  const it = mode === 'grade' ? [['#3fd47a', `under ${GRADE_WARN}%`], ['#ffc400', `${GRADE_WARN}–${GRADE_STEEP}%`], ['#ff5a4f', `${GRADE_STEEP}% or more`]]
+    : mode === 'speed' ? [['#4aa3ff', 'under 15 km/h'], ['#3fd47a', '15–30'], ['#ffc400', '30–40'], ['#ff5a4f', 'over 40']]
+    : [['#3fd47a', 'Good'], ['#ffc400', 'Fair'], ['#ff5a4f', 'Poor']];
+  $('llegend').innerHTML = it.map(([c, t]) => `<span><b style="background:${c}"></b>${t}</span>`).join('') +
+    '<span><b style="background:#fff;border-radius:50%"></b>Hard bump</span>' + Object.keys(EVCOL).map((k) => `<span><b style="background:${EVCOL[k]};clip-path:polygon(50% 0,100% 100%,0 100%)"></b>${EVNAME[k]}</span>`).join('');
+}
+
+// ---------- satellite map (Leaflet; falls back to the plain drawing when offline) ----------
+let lmap = null, lLayers = null, lFor = null;
+function drawLeaflet(A) {
+  if (!window.L) { $('lmap').style.display = 'none'; $('smap').style.display = 'block'; lmap = null; return; }
+  $('lmap').style.display = 'block'; $('smap').style.display = 'none';
+  if (!lmap) {
+    lmap = L.map('lmap', { zoomControl: true, attributionControl: true });
+    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' });
+    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' });
+    sat.addTo(lmap);
+    lLayers = { route: L.layerGroup().addTo(lmap), bumps: L.layerGroup().addTo(lmap), tyre: L.layerGroup().addTo(lmap), ends: L.layerGroup().addTo(lmap) };
+    L.control.layers({ Satellite: sat, Map: osm }, { 'Road colour': lLayers.route, 'Hard bumps': lLayers.bumps, 'Tyre events': lLayers.tyre }, { collapsed: true }).addTo(lmap);
+  }
+  const mode = $('lmode').value;
+  Object.values(lLayers).forEach((l) => l.clearLayers());
+  const n = A.lat.length, step = Math.max(1, Math.round(n / 3000));
+  let cur = null, pts = [];
+  const flush = () => {
+    if (pts.length < 2) return; const r = A.rowByK.get(cur);
+    const pl = L.polyline(pts, { color: colorBy(mode, r), weight: 7, opacity: 0.95 }).addTo(lLayers.route);
+    if (r) pl.bindPopup(`<b>${r.where}</b><br>Road: ${r.rating} (${r.x.toFixed(2)}× normal)<br>Vibration ${r.rms.toFixed(2)} m/s² · bumps ${r.bumps}<br>Grade ${sg(r.grade)} · speed ${f1(r.spd)} km/h`);
+  };
+  for (let i = 0; i < n; i += step) {
+    const k = Math.floor(A.pos[i] / A.SEG);
+    if (k !== cur) { const last = pts[pts.length - 1]; flush(); pts = last ? [last] : []; cur = k; }
+    pts.push([A.lat[i], A.lon[i]]);
+  }
+  flush();
+  A.bumps.forEach((b) => L.circleMarker([b.la, b.lo], { radius: 5, color: '#111', weight: 1, fillColor: '#fff', fillOpacity: 1 }).bindPopup(`Hard bump ${(b.val / G).toFixed(2)} g at ${(b.pos / 1000).toFixed(2)} km`).addTo(lLayers.bumps));
+  A.events.forEach((e) => L.circleMarker([e.la, e.lo], { radius: 7, color: '#111', weight: 1, fillColor: EVCOL[e.type], fillOpacity: 1 })
+    .bindPopup(`<b>${EVNAME[e.type]}</b><br>${(e.val / G).toFixed(2)} g at ${e.spd.toFixed(0)} km/h${e.type === 'corner' ? '<br>Corner radius about ' + e.radius.toFixed(0) + ' m' : ''}<br>${e.where}`).addTo(lLayers.tyre));
+  L.circleMarker([A.lat[0], A.lon[0]], { radius: 8, color: '#fff', weight: 2, fillColor: '#4aa3ff', fillOpacity: 1 }).bindTooltip('Start').addTo(lLayers.ends);
+  L.circleMarker([A.lat[n - 1], A.lon[n - 1]], { radius: 8, color: '#fff', weight: 2, fillColor: '#111', fillOpacity: 1 }).bindTooltip('End').addTo(lLayers.ends);
+  if (lFor !== sumCur.s.id) { lFor = sumCur.s.id; setTimeout(() => { lmap.invalidateSize(); const bb = []; for (let i = 0; i < n; i += 20) bb.push([A.lat[i], A.lon[i]]); bb.push([A.lat[n - 1], A.lon[n - 1]]); lmap.fitBounds(L.latLngBounds(bb), { padding: [20, 20] }); }, 60); }
+}
+$('lmode').addEventListener('change', drawSum);
+$('tload').addEventListener('input', () => { saveSet(); updTkph(); });
+
+// ---------- text and PDF report ----------
+function summaryText(s, A) {
+  const worst = sevSort(A.rows).slice(0, 5), L2 = [`Road summary · ${s.eq || 'No unit ID'} · ${new Date(s.id).toLocaleString()}`, VERDICT[A.overall], sumSentence(A),
+    `Measured: ${A.useGps ? A.km.toFixed(2) + ' km' : mmss(A.dur)} · Avg speed: ${A.useGps ? A.spd.toFixed(0) + ' km/h' : '–'} · Hard bumps: ${A.bumps.length}`];
+  if (A.grade.ok) L2.push(`Grade: steepest up ${sg(A.grade.maxUp)}, down ${sg(A.grade.maxDown)}; ${A.grade.nSteep} segment(s) at ${GRADE_STEEP}%+`);
+  if (A.useGps) L2.push(`Tyre: ${A.tyre.corners.length} hard corners, ${A.tyre.brakes.length} hard braking, max speed ${f1(A.tyre.maxSpd)} km/h, work speed ${f1(A.tyre.workSpd)} km/h` + (tkph(A) ? `, site TKPH ${tkph(A).toFixed(0)}` : ''));
+  L2.push('Roughest spots:', ...worst.map((r) => `- ${r.where}: ${r.rating}, ${r.x.toFixed(2)}× normal, ${r.bumps} bumps` + (r.grade != null ? `, grade ${sg(r.grade)}` : '')));
+  return L2.join('\n');
+}
+function reportHtml(s, A) {
+  const img = (fn, w, h, ...a) => { const [c, g] = offCanvas(w, h); fn(g, w, h, ...a); return c.toDataURL('image/png'); };
+  const by = $('by').value.trim() || s.by || '';
+  const kp = (items) => '<table class="kp"><tr>' + items.map(([k, v]) => `<td><span>${esc(k)}</span><b>${esc(v)}</b></td>`).join('') + '</tr></table>';
+  const lg = (it) => '<p class="lg">' + it.map(([c, t]) => `<span style="color:${c}">■</span> ${esc(t)} &nbsp; `).join('') + '</p>';
+  let h = `<div class="rp"><h1>Road inspection report</h1>
+<p class="sub">${esc(s.eq || 'No unit ID')}${s.pt ? ' · ' + esc(s.pt) : ''} · recorded ${esc(new Date(s.id).toLocaleString())}${by ? ' · by ' + esc(by) : ''}${s.nt ? '<br>Notes: ' + esc(s.nt) : ''}</p>
+<h2 style="color:${A.overall === 'Fair' ? '#b08900' : RCOL[A.overall]}">${esc(VERDICT[A.overall])}</h2><p>${esc(sumSentence(A))}</p>
+${kp([['Measured', A.useGps ? A.km.toFixed(2) + ' km' : mmss(A.dur)], ['Need grading', String(A.nP)], ['Rougher than normal', Math.round(A.nF / A.rows.length * 100) + '%'], ['Hard bumps', String(A.bumps.length)], ['Avg speed', A.useGps ? A.spd.toFixed(0) + ' km/h' : '–']])}`;
+  if (A.useGps) h += `<h3>Road condition map</h3><img src="${img(drawMapTo, 700, 420, A, TH_LIGHT, 'rating')}">${lg([['#3fd47a', 'Good'], ['#e0a800', 'Fair'], ['#ff5a4f', 'Poor'], ['#111', '● hard bump'], [EVCOL.corner, '▲ hard corner'], [EVCOL.brake, '▲ hard braking'], [EVCOL.accel, '▲ hard acceleration']])}`;
+  h += `<h3>Vibration along the route</h3><img src="${img(drawVibTo, 700, 200, A, TH_LIGHT)}"><p class="lg">Vertical vibration (RMS) per ${A.useGps ? '100 m' : '10 s'}. Dashed lines: Fair at 1.2× and Poor at 1.5× this road's normal level (${A.base.toFixed(2)} m/s²).</p>`;
+  if (A.useGps) {
+    h += `<h3>Road grade</h3>`;
+    if (A.grade.ok) h += `<img src="${img(drawGradeTo, 700, 240, A, TH_LIGHT)}"><p>Steepest uphill ${sg(A.grade.maxUp)}, steepest downhill ${sg(A.grade.maxDown)}. ${A.grade.nSteep} segment(s) at ${GRADE_STEEP}% or more, ${A.grade.nWarn} at ${GRADE_WARN}–${GRADE_STEEP}%. Climb ${A.grade.climb.toFixed(0)} m, descent ${A.grade.desc.toFixed(0)} m. Top: elevation; bottom: grade per 100 m (+ uphill in the driving direction).</p>`;
+    else h += '<p>Not available: no usable GPS altitude.</p>';
+    const T = A.tyre, tk = tkph(A);
+    h += `<h3>Tyre view</h3>${kp([['Work speed', f1(T.workSpd) + ' km/h'], ['Moving speed', f1(T.movSpd) + ' km/h'], ['Max speed', f1(T.maxSpd) + ' km/h'], ['Stopped', mmss(T.stopS)], ['Site TKPH', tk ? tk.toFixed(0) + ' (load ' + $('tload').value + ' t)' : '–']])}
+${kp([['Hard corners', String(T.corners.length)], ['Hard braking', String(T.brakes.length)], ['Hard acceleration', String(T.accels.length)], ['Hard bumps', String(A.bumps.length)]])}`;
+    const ev = A.events.slice().sort((a, b) => b.val - a.val).slice(0, 15);
+    if (ev.length) h += '<table class="tb"><tr><th>Event</th><th>Where</th><th>Force</th><th>Speed km/h</th><th>Corner radius</th></tr>' + ev.map((e) => `<tr><td>${EVNAME[e.type]}</td><td>${e.where}</td><td>${(e.val / G).toFixed(2)} g</td><td>${e.spd.toFixed(0)}</td><td>${e.type === 'corner' ? e.radius.toFixed(0) + ' m' : '–'}</td></tr>`).join('') + '</table>';
+  }
+  h += '<h3>Roughest spots</h3><table class="tb"><tr><th>Where</th><th>Rating</th><th>Vibration m/s²</th><th>× normal</th><th>Bumps</th><th>Grade</th></tr>' +
+    sevSort(A.rows).slice(0, 12).map((r) => `<tr><td>${r.where}</td><td style="color:${r.rating === 'Fair' ? '#b08900' : RCOL[r.rating]};font-weight:bold">${r.rating}</td><td>${r.rms.toFixed(2)}</td><td>${r.x.toFixed(2)}×</td><td>${r.bumps}</td><td>${sg(r.grade)}</td></tr>`).join('') + '</table>';
+  h += `<h3>How this was measured</h3><p class="lg">Phone accelerometer and GPS. Road rating compares each segment with this road's own normal level (its smoothest quarter): Good under 1.2×, Fair 1.2–1.5×, Poor 1.5× or more or 3+ hard bumps (vertical jolts over ${BUMP_LIM} m/s²). Grade comes from GPS altitude smoothed over ±40 m, so treat it as about ±2–3%. Hard corner: sideways force over ${(LAT_LIM / G).toFixed(2)} g (speed × turning rate from the gyroscope). Hard braking / acceleration: change in GPS speed over ${(LON_LIM / G).toFixed(2)} g. Work speed = distance ÷ total time including stops; site TKPH = mean tyre load × work speed (no temperature correction). Results depend on the vehicle and how the phone is mounted.</p></div>`;
+  return h;
+}
+const REPORT_CSS = `.rp{font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff;font-size:12px;line-height:1.4}
+.rp h1{font-size:22px;margin:0 0 4px}.rp h2{font-size:18px;margin:10px 0 2px}.rp h3{font-size:14px;margin:16px 0 4px;border-bottom:1px solid #ccc;padding-bottom:2px;page-break-after:avoid;break-after:avoid}
+.rp img,.rp table{page-break-inside:avoid;break-inside:avoid}
+.rp .sub,.rp .lg{color:#555;font-size:11px;margin:2px 0}.rp img{width:100%;max-width:700px;border:1px solid #ddd}
+.rp table{border-collapse:collapse;width:100%;margin:6px 0}.rp .kp td{border:1px solid #ddd;padding:6px;text-align:center;vertical-align:top}
+.rp .kp span{display:block;color:#555;font-size:10px}.rp .kp b{font-size:15px}
+.rp .tb th,.rp .tb td{border-bottom:1px solid #ddd;padding:4px;text-align:left;font-size:11px}.rp .tb th{color:#555}`;
+function reportDoc(s, A) { return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Road inspection report</title><style>body{margin:24px;background:#fff}${REPORT_CSS}</style></head><body>${reportHtml(s, A)}</body></html>`; }
+$('spdf').addEventListener('click', () => {
+  if (!sumCur || sumCur.A.err) return;
+  $('printarea').innerHTML = '<style>' + REPORT_CSS + '</style>' + reportHtml(sumCur.s, sumCur.A);
+  setTimeout(() => { try { window.print(); } catch (e) { msg('This browser cannot print. Use Put save: it also saves the PDF report to Google Drive.'); } }, 300);
+});
+window.addEventListener('afterprint', () => { $('printarea').innerHTML = ''; });
+$('sclose').addEventListener('click', () => $('sum').classList.remove('show'));
 $('sput').addEventListener('click', (e) => { if (sumCur) putSave(sumCur.s, e.currentTarget); });
 
 // ---------- Put save (Google Drive) ----------
-let putUrl = '';
+let putUrl = '', putPdf = null;
 async function putSave(s, btn) {
   if (!SEND_URL) { msg('Put save is not set up yet: the Google Drive link (SEND_URL) is missing in this page.'); return; }
-  const by = $('by').value.trim() || s.by || '';
-  if (!by) { msg('Type your name under Record details first, then tap Put save again.'); $('by').scrollIntoView({ block: 'center' }); $('by').focus(); return; }
+  let by = $('by').value.trim() || s.by || '';
+  if (!by) {
+    const r = await askName();
+    if (!r) return;
+    $('by').value = r.by; $('em').value = r.em; by = r.by;
+  }
+  if (!$('by').value.trim()) $('by').value = by;
   saveSet(); if (!s.by) s.by = by;
   const old = btn ? btn.textContent : ''; if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
-    let summary = ''; try { const A = analyze(s); if (!A.err) summary = summaryText(s, A); } catch (e) {}
-    const body = JSON.stringify({ filename: fname(s), csv: csv(s), by, email: $('em').value.trim(), eq: s.eq, pt: s.pt, nt: s.nt, start: s.iso, summary });
+    let summary = '', report = ''; try { const A = analyze(s); if (!A.err) { summary = summaryText(s, A); report = reportDoc(s, A); } } catch (e) {}
+    const body = JSON.stringify({ filename: fname(s), csv: csv(s), by, email: $('em').value.trim(), eq: s.eq, pt: s.pt, nt: s.nt, start: s.iso, summary, reportHtml: report });
     const r = await fetch(SEND_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'the Drive script refused it');
     if (!/^https:\/\//.test(j.url || '')) throw new Error('no link came back');
-    s.drive = { url: j.url, at: new Date().toISOString(), by };
+    s.drive = { url: j.url, pdf: /^https:\/\//.test(j.pdfUrl || '') ? j.pdfUrl : null, at: new Date().toISOString(), by };
     try { await DB.put(s); } catch (e) {}
     load(); msg('');
-    putUrl = j.url;
+    putUrl = j.url; putPdf = s.drive.pdf; $('putpdf').hidden = !putPdf;
     $('putlink').textContent = j.url; $('putlink').href = j.url;
-    $('putnote').textContent = (j.name ? j.name + '. ' : '') + (j.emailed ? 'The link was also emailed to ' + $('em').value.trim() + '.' : 'Tap Share link to send it to yourself or the team.');
+    $('putnote').textContent = (j.name ? j.name + '. ' : '') + (putPdf ? 'PDF report saved too. ' : '') + (j.emailed ? 'The links were also emailed to ' + $('em').value.trim() + '.' : 'Tap Share link to send it to yourself or the team.');
     $('putbox').classList.add('show');
     try { navigator.vibrate?.(120); } catch (e) {}
   } catch (e) {
     msg('Put save failed: ' + e.message + '. Check the internet connection and try again. The recording is still saved on this phone.');
   } finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
 }
+function askName() {
+  return new Promise((done) => {
+    const dlg = $('namedlg'), f = $('nd-form');
+    $('nd-by').value = $('by').value.trim(); $('nd-em').value = $('em').value.trim();
+    dlg.classList.add('show'); setTimeout(() => $('nd-by').focus(), 50);
+    const close = (v) => { dlg.classList.remove('show'); f.onsubmit = null; $('nd-cancel').onclick = null; done(v); };
+    f.onsubmit = (e) => { e.preventDefault(); const by = $('nd-by').value.trim(); if (!by) { $('nd-by').focus(); return; } close({ by, em: $('nd-em').value.trim() }); };
+    $('nd-cancel').onclick = () => close(null);
+  });
+}
+$('putpdf').addEventListener('click', () => { if (putPdf) window.open(putPdf, '_blank', 'noopener'); });
 $('putopen').addEventListener('click', () => { if (putUrl) window.open(putUrl, '_blank', 'noopener'); });
 $('putshare').addEventListener('click', async () => {
   if (!putUrl) return;
-  try { if (navigator.share) await navigator.share({ title: 'Road recording', url: putUrl }); else { await navigator.clipboard.writeText(putUrl); $('putcopy').textContent = 'Copied'; } } catch (e) {}
+  try { if (navigator.share) await navigator.share({ title: 'Road recording', text: putPdf ? 'PDF report: ' + putPdf + '\nData (CSV): ' + putUrl : putUrl }); else { await navigator.clipboard.writeText(putUrl); $('putcopy').textContent = 'Copied'; } } catch (e) {}
 });
 $('putcopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(putUrl); $('putcopy').textContent = 'Copied'; setTimeout(() => $('putcopy').textContent = 'Copy', 2000); } catch (e) {} });
 $('putclose').addEventListener('click', () => $('putbox').classList.remove('show'));
